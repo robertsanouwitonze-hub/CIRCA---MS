@@ -39,7 +39,6 @@ import {
   Textarea,
 } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
-import { sendTransactionalEmail } from '../lib/api';
 import { db, generateId, parseFriendlyError, recordAuditLog } from '../lib/firebase';
 import {
   SCHOOL_ROLE_LABELS,
@@ -199,11 +198,6 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
       });
       const url = `${window.location.origin}/accept-invite?id=${encodeURIComponent(id)}`;
       setLastInviteLink(url);
-      await sendTransactionalEmail(invEmail.trim().toLowerCase(), 'staff_invitation', {
-        schoolName: school.name,
-        roleLabel: SCHOOL_ROLE_LABELS[invRole],
-        inviteUrl: url,
-      });
       await recordAuditLog({
         scope: 'school',
         schoolId: school.id,

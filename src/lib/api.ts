@@ -1,45 +1,48 @@
 import { auth } from './firebase';
 import type { SystemServiceStatus } from '../types/circa';
 
-export interface EmailSendResponse {
-  status: 'sent' | 'unconfigured' | 'failed';
-  provider: 'resend' | 'smtp' | 'unconfigured';
-  messageId?: string;
-  error?: string;
-}
-
-export interface AcademyChallengeResponse {
-  challengeId: string;
-  expiresAt: number;
-  emailDeliveryStatus: 'sent' | 'unconfigured' | 'failed';
-  emailProvider: 'resend' | 'smtp' | 'unconfigured';
-  emailMessageId: string | null;
-  emailError: string | null;
-}
-
 async function getIdToken(): Promise<string> {
   const user = auth.currentUser;
   if (!user) throw new Error('You must be signed in to perform this action.');
   return user.getIdToken();
 }
 
+async function readJsonSafely<T>(res: Response, fallbackError: string): Promise<T> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    const preview = text.trim().slice(0, 120);
+    throw new Error(
+      res.status === 404
+        ? 'Backend API route was not found (404). Make sure vercel.json and /api/index.ts are deployed.'
+        : preview || fallbackError
+    );
+  }
+}
+
 export async function fetchSystemStatus(): Promise<SystemServiceStatus> {
   const res = await fetch('/api/system/status');
   if (!res.ok) throw new Error('Unable to read platform service status.');
-  return res.json();
+  return readJsonSafely<SystemServiceStatus>(res, 'Invalid server status response.');
 }
 
-export async function checkAcademyOwnerEmail(email: string): Promise<{ authorized: boolean; error?: string }> {
+export async function checkAcademyOwnerEmail(
+  email: string
+): Promise<{ authorized: boolean; error?: string }> {
   const res = await fetch('/api/academy/login/check-email', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email }),
   });
-  const data = await res.json();
+  const data = await readJsonSafely<{ authorized?: boolean; error?: string }>(
+    res,
+    'Unable to verify email authorization.'
+  );
   if (!res.ok) {
     return { authorized: false, error: data.error || 'Access denied.' };
   }
-  return data;
+  return { authorized: Boolean(data.authorized), error: data.error };
 }
 
 export async function createAcademySession(): Promise<{
@@ -55,44 +58,19 @@ export async function createAcademySession(): Promise<{
       Authorization: `Bearer ${token}`,
     },
   });
-  const data = await res.json();
+  const data = await readJsonSafely<{
+    authenticated: boolean;
+    academySessionToken: string;
+    expiresAt: number;
+    error?: string;
+  }>(res, 'Could not establish Academy session.');
   if (!res.ok) throw new Error(data.error || 'Could not establish Academy session.');
   return data;
 }
 
-export async function requestAcademyVerificationChallenge(): Promise<AcademyChallengeResponse> {
-  const token = await getIdToken();
-  const res = await fetch('/api/academy/login/challenge', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Could not initiate verification challenge.');
-  return data;
-}
-
-export async function verifyAcademyChallenge(
-  challengeId: string,
-  challengeToken: string
-): Promise<{ verified: boolean; academySessionToken: string; expiresAt: number }> {
-  const token = await getIdToken();
-  const res = await fetch('/api/academy/login/verify-challenge', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ challengeId, token: challengeToken }),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Verification failed.');
-  return data;
-}
-
-export async function checkAcademySession(sessionToken: string): Promise<{ active: boolean; expiresAt?: number }> {
+export async function checkAcademySession(
+  sessionToken: string
+): Promise<{ active: boolean; expiresAt?: number }> {
   if (!sessionToken || !auth.currentUser) return { active: false };
   const token = await getIdToken();
   const res = await fetch('/api/academy/session', {
@@ -102,7 +80,7 @@ export async function checkAcademySession(sessionToken: string): Promise<{ activ
     },
   });
   if (!res.ok) return { active: false };
-  return res.json();
+  return readJsonSafely<{ active: boolean; expiresAt?: number }>(res, 'Session check failed.');
 }
 
 export async function logoutAcademySession(sessionToken: string): Promise<void> {
@@ -115,30 +93,6 @@ export async function logoutAcademySession(sessionToken: string): Promise<void> 
       'X-Academy-Session': sessionToken,
     },
   }).catch(() => {});
-}
-
-export async function sendTransactionalEmail(
-  to: string,
-  template: string,
-  data: Record<string, string>
-): Promise<EmailSendResponse> {
-  if (!auth.currentUser) {
-    return {
-      status: 'failed',
-      provider: 'unconfigured',
-      error: 'Authentication required to send emails.',
-    };
-  }
-  const token = await getIdToken();
-  const res = await fetch('/api/email/send', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ to, template, data }),
-  });
-  return res.json();
 }
 
 export interface ValidatedImportResult {
@@ -183,7 +137,10 @@ export async function validateStudentImportRows(
     },
     body: JSON.stringify({ rows, existingNumbers }),
   });
-  const data = await res.json();
+  const data = await readJsonSafely<ValidatedImportResult & { error?: string }>(
+    res,
+    'Import validation failed.'
+  );
   if (!res.ok) throw new Error(data.error || 'Import validation failed.');
   return data;
 }

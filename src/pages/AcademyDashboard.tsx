@@ -45,7 +45,6 @@ import {
 } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useRouter } from '../context/RouterContext';
-import { sendTransactionalEmail } from '../lib/api';
 import {
   db,
   formatTimestamp,
@@ -303,28 +302,14 @@ export function AcademyDashboard() {
         outcome: 'Success',
       });
 
-      const emailRes = await sendTransactionalEmail(
-        reviewApp.officialEmail,
-        decision === 'Approved' ? 'school_approved' : 'school_rejected',
-        {
-          schoolName: reviewApp.schoolName,
-          ownerName: reviewApp.ownerName,
-          notes: decisionNotes.trim(),
-        }
-      );
-
       setReviewApp(null);
       setDecisionNotes('');
       await loadAll();
 
       if (decision === 'Approved') {
-        const emailNote =
-          emailRes.status === 'sent'
-            ? 'Approval email delivered.'
-            : 'Email provider is not configured — share the activation link directly from Staff Invitations.';
         setFeedback({
-          tone: emailRes.status === 'sent' ? 'success' : 'warning',
-          text: `${reviewApp.schoolName} approved and workspace created. Owner activation link: ${ownerInviteUrl}. ${emailNote}`,
+          tone: 'success',
+          text: `${reviewApp.schoolName} approved and workspace created. Share this owner activation link: ${ownerInviteUrl}`,
         });
       } else {
         setFeedback({ tone: 'success', text: `Application marked as ${decision}.` });
@@ -357,13 +342,6 @@ export function AcademyDashboard() {
         summary: `Changed ${school.name} status to ${status}.${reason ? ` Reason: ${reason}` : ''}`,
         outcome: 'Success',
       });
-      if (status === 'Suspended' || status === 'Active') {
-        await sendTransactionalEmail(
-          school.officialEmail,
-          status === 'Suspended' ? 'school_suspended' : 'school_restored',
-          { schoolName: school.name, reason }
-        );
-      }
       setSuspendSchoolTarget(null);
       setSuspendReason('');
       await loadAll();
@@ -599,10 +577,8 @@ export function AcademyDashboard() {
                     <dd className="font-mono text-xs text-slate-900">{systemStatus?.firebaseProjectId || 'Connected'}</dd>
                   </div>
                   <div className="py-2.5 flex items-center justify-between">
-                    <dt className="text-slate-600">Email Delivery Provider</dt>
-                    <dd className={`text-xs font-medium ${systemStatus?.emailConfigured ? 'text-emerald-700' : 'text-amber-700'}`}>
-                      {systemStatus?.emailConfigured ? `Configured (${systemStatus.emailProvider})` : 'Not configured'}
-                    </dd>
+                    <dt className="text-slate-600">Authentication &amp; Database</dt>
+                    <dd className="text-xs font-medium text-emerald-700">Firebase</dd>
                   </div>
                   <div className="py-2.5 flex items-center justify-between">
                     <dt className="text-slate-600">Public School Registration</dt>
@@ -615,11 +591,6 @@ export function AcademyDashboard() {
                     <dd className="font-mono text-xs text-slate-900 tabular-nums">{stats.activeInvites}</dd>
                   </div>
                 </dl>
-                {!systemStatus?.emailConfigured && (
-                  <Alert tone="warning">
-                    Configure <span className="font-mono text-xs">RESEND_API_KEY</span> or SMTP secrets on the server to enable real outbound email delivery.
-                  </Alert>
-                )}
               </div>
             </div>
           </div>

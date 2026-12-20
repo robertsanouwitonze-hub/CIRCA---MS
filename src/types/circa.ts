@@ -382,10 +382,7 @@ export interface PlatformHealthEvent {
 }
 
 export interface SystemServiceStatus {
-  emailConfigured: boolean;
-  emailProvider: 'resend' | 'smtp' | 'unconfigured';
   academyOwnerConfigured: boolean;
   publicRegistrationEnabled: boolean;
-  appUrlConfigured: boolean;
   firebaseProjectId: string;
 }

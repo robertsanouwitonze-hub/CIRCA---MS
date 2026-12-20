@@ -7,7 +7,6 @@ import { ContactPage } from './pages/ContactPage';
 import { SchoolRegistrationPage } from './pages/SchoolRegistrationPage';
 import { PortalLoginPage } from './pages/PortalLoginPage';
 import { AcademyLoginPage } from './pages/AcademyLoginPage';
-import { VerifyAcademyPage } from './pages/VerifyAcademyPage';
 import { AcceptInvitePage } from './pages/AcceptInvitePage';
 import { AcademyDashboard } from './pages/AcademyDashboard';
 import { DashboardRouter } from './pages/DashboardRouter';
@@ -33,8 +32,6 @@ function AppRoutes() {
       return <PortalLoginPage variant="parent" />;
     case '/login/academy':
       return <AcademyLoginPage />;
-    case '/verify-academy':
-      return <VerifyAcademyPage />;
     case '/accept-invite':
       return <AcceptInvitePage />;
     case '/academy':
