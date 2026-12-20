@@ -1,0 +1,472 @@
+{
+  "entities": {
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Central CIRCA Academy configuration and registration controls.",
+      "type": "object",
+      "properties": {
+        "platformName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "publicRegistrationEnabled": { "type": "boolean" },
+        "defaultInvitationExpiryDays": { "type": "integer" },
+        "supportEmail": { "type": "string", "maxLength": 160 },
+        "supportPhone": { "type": "string", "maxLength": 40 },
+        "securityNotes": { "type": "string", "maxLength": 1000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["platformName", "publicRegistrationEnabled", "defaultInvitationExpiryDays", "supportEmail", "updatedAt"]
+    },
+    "AcademyUser": {
+      "title": "AcademyUser",
+      "description": "CIRCA Academy owner or limited platform staff account.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["academy_owner", "platform_staff"] },
+        "permissions": { "type": "array" },
+        "status": { "type": "string", "enum": ["Active", "Disabled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "permissions", "status", "createdAt", "updatedAt"]
+    },
+    "AcademyInvitation": {
+      "title": "AcademyInvitation",
+      "description": "Secure school registration invitation issued by CIRCA Academy.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 6, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "targetEmail": { "type": "string", "maxLength": 160 },
+        "maxUses": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["Active", "Revoked", "Expired"] },
+        "expiresAtMs": { "type": "integer" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "label", "targetEmail", "maxUses", "usedCount", "status", "expiresAtMs", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "SchoolApplication": {
+      "title": "SchoolApplication",
+      "description": "School onboarding application submitted via public form or Academy invitation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "schoolType": { "type": "string", "enum": ["Primary", "Secondary", "Combined", "Other"] },
+        "district": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "sector": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "location": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "officialEmail": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "ownerName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "ownerPosition": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "contactPhone": { "type": "string", "minLength": 6, "maxLength": 40 },
+        "additionalInfo": { "type": "string", "maxLength": 2000 },
+        "invitationId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected", "InfoRequested"] },
+        "decisionNotes": { "type": "string", "maxLength": 1000 },
+        "decidedByUid": { "type": "string", "maxLength": 128 },
+        "approvedSchoolId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "schoolName", "schoolType", "district", "sector", "location", "officialEmail", "ownerName", "ownerPosition", "contactPhone", "additionalInfo", "invitationId", "status", "decisionNotes", "decidedByUid", "approvedSchoolId", "createdAt", "updatedAt"]
+    },
+    "School": {
+      "title": "School",
+      "description": "Approved independent school workspace on CIRCA.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "schoolType": { "type": "string", "enum": ["Primary", "Secondary", "Combined", "Other"] },
+        "district": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "sector": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "location": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "officialEmail": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "ownerName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "contactPhone": { "type": "string", "minLength": 6, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Active", "Suspended", "Rejected", "Archived"] },
+        "suspensionReason": { "type": "string", "maxLength": 1000 },
+        "suspendedByUid": { "type": "string", "maxLength": 128 },
+        "applicationId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "schoolType", "district", "sector", "location", "officialEmail", "ownerName", "ownerUid", "contactPhone", "status", "suspensionReason", "suspendedByUid", "applicationId", "createdAt", "updatedAt"]
+    },
+    "SchoolUser": {
+      "title": "SchoolUser",
+      "description": "Membership record binding an authenticated adult account to a single school and role.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "schoolId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "role": { "type": "string", "enum": ["school_owner", "teacher", "academic_staff", "health_officer", "discipline_officer", "staff", "parent"] },
+        "status": { "type": "string", "enum": ["Active", "Pending", "Deactivated"] },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "invitationId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "schoolId", "uid", "email", "displayName", "role", "status", "departmentId", "invitationId", "createdAt", "updatedAt"]
+    },
+    "StaffInvitation": {
+      "title": "StaffInvitation",
+      "description": "School-bound invitation for staff, teachers, officers, or parents.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 6, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["school_owner", "teacher", "academic_staff", "health_officer", "discipline_officer", "staff", "parent"] },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Active", "Accepted", "Revoked", "Expired"] },
+        "expiresAtMs": { "type": "integer" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "acceptedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "schoolId", "schoolName", "email", "role", "departmentId", "status", "expiresAtMs", "createdByUid", "acceptedByUid", "createdAt", "updatedAt"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "Academic or operational department belonging to a school.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "headName": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "schoolId", "name", "code", "headName", "description", "createdAt", "updatedAt"]
+    },
+    "Classroom": {
+      "title": "Classroom",
+      "description": "Classroom entity separate from departments, belonging to a school.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "gradeLevel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "academicYear": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "teacherUid": { "type": "string", "maxLength": 128 },
+        "teacherName": { "type": "string", "maxLength": 120 },
+        "capacity": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "schoolId", "departmentId", "name", "gradeLevel", "academicYear", "teacherUid", "teacherName", "capacity", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Structured student record managed by school staff. Students have no login accounts.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentNumber": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "sdmsNumber": { "type": "string", "maxLength": 64 },
+        "firstName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "lastName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "classroomId": { "type": "string", "maxLength": 128 },
+        "classroomName": { "type": "string", "maxLength": 100 },
+        "gradeLevel": { "type": "string", "maxLength": 60 },
+        "parentName": { "type": "string", "maxLength": 140 },
+        "parentPhone": { "type": "string", "maxLength": 40 },
+        "parentUid": { "type": "string", "maxLength": 128 },
+        "enrollmentStatus": { "type": "string", "enum": ["Active", "Transferred", "Graduated", "Withdrawn"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "schoolId", "studentNumber", "sdmsNumber", "firstName", "lastName", "classroomId", "classroomName", "gradeLevel", "parentName", "parentPhone", "parentUid", "enrollmentStatus", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ParentStudentRelationship": {
+      "title": "ParentStudentRelationship",
+      "description": "Verified parent-child relationship binding within a single school.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "schoolId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "parentUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "parentEmail": { "type": "string", "maxLength": 160 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 180 },
+        "relationship": { "type": "string", "maxLength": 60 },
+        "verified": { "type": "boolean" },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "schoolId", "parentUid", "parentEmail", "studentId", "studentName", "relationship", "verified", "verifiedByUid", "createdAt", "updatedAt"]
+    },
+    "Attendance": {
+      "title": "Attendance",
+      "description": "Daily attendance record for a student.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "schoolId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "classroomId": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 180 },
+        "parentUid": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["Present", "Absent", "Late", "Excused"] },
+        "notes": { "type": "string", "maxLength": 400 },
+        "recordedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "schoolId", "classroomId", "studentId", "studentName", "parentUid", "date", "status", "notes", "recordedByUid", "createdAt", "updatedAt"]
+    },
+    "AcademicRecord": {
+      "title": "AcademicRecord",
+      "description": "Subject assessment and term grade record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "schoolId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "classroomId": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 180 },
+        "parentUid": { "type": "string", "maxLength": 128 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "term": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "academicYear": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "score": { "type": "number" },
+        "maxScore": { "type": "number" },
+        "grade": { "type": "string", "maxLength": 16 },
+        "remarks": { "type": "string", "maxLength": 400 },
+        "recordedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "schoolId", "classroomId", "studentId", "studentName", "parentUid", "subject", "term", "academicYear", "score", "maxScore", "grade", "remarks", "recordedByUid", "createdAt", "updatedAt"]
+    },
+    "HealthRecord": {
+      "title": "HealthRecord",
+      "description": "Restricted health profile accessible exclusively to authorized school health officers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "schoolId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 180 },
+        "bloodGroup": { "type": "string", "maxLength": 16 },
+        "allergies": { "type": "string", "maxLength": 800 },
+        "conditions": { "type": "string", "maxLength": 1200 },
+        "emergencyNotes": { "type": "string", "maxLength": 1200 },
+        "recordedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "schoolId", "studentId", "studentName", "bloodGroup", "allergies", "conditions", "emergencyNotes", "recordedByUid", "createdAt", "updatedAt"]
+    },
+    "HealthVisit": {
+      "title": "HealthVisit",
+      "description": "Restricted school clinic visit log accessible only to authorized health officers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "schoolId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 180 },
+        "visitDate": { "type": "string", "maxLength": 20 },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "followUpRequired": { "type": "boolean" },
+        "followUpStatus": { "type": "string", "enum": ["None", "Pending", "Completed"] },
+        "recordedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "schoolId", "studentId", "studentName", "visitDate", "reason", "notes", "followUpRequired", "followUpStatus", "recordedByUid", "createdAt", "updatedAt"]
+    },
+    "DisciplineRecord": {
+      "title": "DisciplineRecord",
+      "description": "Restricted student discipline incident accessible only to authorized discipline officers and school owner.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "schoolId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 180 },
+        "incidentDate": { "type": "string", "maxLength": 20 },
+        "category": { "type": "string", "maxLength": 100 },
+        "severity": { "type": "string", "enum": ["Low", "Moderate", "High", "Critical"] },
+        "description": { "type": "string", "minLength": 3, "maxLength": 1500 },
+        "actionTaken": { "type": "string", "maxLength": 1000 },
+        "followUpStatus": { "type": "string", "enum": ["Open", "In Review", "Resolved"] },
+        "recordedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "schoolId", "studentId", "studentName", "incidentDate", "category", "severity", "description", "actionTaken", "followUpStatus", "recordedByUid", "createdAt", "updatedAt"]
+    },
+    "PermissionRequest": {
+      "title": "PermissionRequest",
+      "description": "Student permission request and authorization decision history.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "schoolId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 180 },
+        "parentUid": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["Exit Pass", "Medical Leave", "Event Participation", "Parent Pickup", "Other"] },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 1000 },
+        "validDate": { "type": "string", "maxLength": 20 },
+        "requestedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "requestedByName": { "type": "string", "maxLength": 140 },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected"] },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 140 },
+        "decisionNotes": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "schoolId", "studentId", "studentName", "parentUid", "category", "reason", "validDate", "requestedByUid", "requestedByName", "status", "approvedByUid", "approvedByName", "decisionNotes", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "School-wide or audience-scoped announcement.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "schoolId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 2500 },
+        "audience": { "type": "string", "enum": ["All", "Staff", "Parents"] },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 140 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "schoolId", "title", "body", "audience", "authorUid", "authorName", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Targeted user notification record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "schoolId": { "type": "string", "maxLength": 128 },
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "body": { "type": "string", "maxLength": 1000 },
+        "category": { "type": "string", "maxLength": 60 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "schoolId", "recipientUid", "title", "body", "category", "read", "createdAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Authorized message exchanged within a single school.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "schoolId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 140 },
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "schoolId", "senderUid", "senderName", "recipientUid", "subject", "body", "read", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit record for security and administrative events.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "scope": { "type": "string", "enum": ["platform", "school"] },
+        "schoolId": { "type": "string", "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "actorRole": { "type": "string", "maxLength": 60 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "targetType": { "type": "string", "maxLength": 80 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "outcome": { "type": "string", "enum": ["Success", "Denied", "Warning"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "scope", "schoolId", "actorUid", "actorEmail", "actorRole", "action", "targetType", "targetId", "summary", "outcome", "createdAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Public inquiry submitted on the CIRCA contact page.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "organization": { "type": "string", "maxLength": 160 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 2500 },
+        "status": { "type": "string", "enum": ["New", "Reviewed", "Closed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "email", "organization", "subject", "message", "status", "createdAt"]
+    },
+    "PlatformHealthEvent": {
+      "title": "PlatformHealthEvent",
+      "description": "Service health or error event logged for Academy monitoring.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "component": { "type": "string", "maxLength": 100 },
+        "severity": { "type": "string", "enum": ["Info", "Warning", "Error"] },
+        "message": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "component", "severity", "message", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/platform_settings/{settingId}": { "schema": { "$ref": "#/entities/PlatformSettings" }, "description": "Platform configuration document" },
+    "/academy_users/{uid}": { "schema": { "$ref": "#/entities/AcademyUser" }, "description": "Academy owner and platform staff records" },
+    "/academy_invitations/{invitationId}": { "schema": { "$ref": "#/entities/AcademyInvitation" }, "description": "School onboarding invitation tokens" },
+    "/school_applications/{applicationId}": { "schema": { "$ref": "#/entities/SchoolApplication" }, "description": "School registration applications" },
+    "/schools/{schoolId}": { "schema": { "$ref": "#/entities/School" }, "description": "Independent school workspaces" },
+    "/school_users/{memberId}": { "schema": { "$ref": "#/entities/SchoolUser" }, "description": "School memberships keyed as {schoolId}_{uid}" },
+    "/staff_invitations/{invitationId}": { "schema": { "$ref": "#/entities/StaffInvitation" }, "description": "School-scoped staff and parent invitations" },
+    "/departments/{departmentId}": { "schema": { "$ref": "#/entities/Department" }, "description": "Academic departments per school" },
+    "/classrooms/{classroomId}": { "schema": { "$ref": "#/entities/Classroom" }, "description": "Classrooms per school" },
+    "/students/{studentId}": { "schema": { "$ref": "#/entities/Student" }, "description": "Student master records (no student logins)" },
+    "/parent_student_relationships/{relId}": { "schema": { "$ref": "#/entities/ParentStudentRelationship" }, "description": "Verified parent-student bindings" },
+    "/attendance/{attendanceId}": { "schema": { "$ref": "#/entities/Attendance" }, "description": "Attendance logs per school" },
+    "/academic_records/{recordId}": { "schema": { "$ref": "#/entities/AcademicRecord" }, "description": "Student grades and academic assessments" },
+    "/health_records/{recordId}": { "schema": { "$ref": "#/entities/HealthRecord" }, "description": "Restricted health profiles (health_officer only)" },
+    "/health_visits/{visitId}": { "schema": { "$ref": "#/entities/HealthVisit" }, "description": "Restricted clinic visits (health_officer only)" },
+    "/discipline_records/{recordId}": { "schema": { "$ref": "#/entities/DisciplineRecord" }, "description": "Restricted discipline records (discipline_officer and school_owner)" },
+    "/permission_requests/{permissionId}": { "schema": { "$ref": "#/entities/PermissionRequest" }, "description": "Permission requests and approvals" },
+    "/announcements/{announcementId}": { "schema": { "$ref": "#/entities/Announcement" }, "description": "School announcements" },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "Targeted notifications" },
+    "/messages/{messageId}": { "schema": { "$ref": "#/entities/Message" }, "description": "Internal school messages" },
+    "/audit_logs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable audit logs" },
+    "/contact_messages/{messageId}": { "schema": { "$ref": "#/entities/ContactMessage" }, "description": "Public contact inquiries" },
+    "/platform_health_events/{eventId}": { "schema": { "$ref": "#/entities/PlatformHealthEvent" }, "description": "Platform health and error records" }
+  }
+}

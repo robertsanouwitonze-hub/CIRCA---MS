@@ -1,0 +1,6 @@
+{
+  "name": "CIRCA — Centralized Integrated Record and Campus Administration",
+  "description": "Multi-school institutional management platform for Rwanda with central CIRCA Academy administration, isolated school workspaces, staff and parent portals, and student welfare records.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
