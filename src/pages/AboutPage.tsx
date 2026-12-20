@@ -33,7 +33,7 @@ export function AboutPage() {
         <header className="space-y-4 border-b border-slate-200 pb-10">
           <p className="text-xs font-medium text-blue-800">About CIRCA</p>
           <h1 className="font-display text-3xl lg:text-4xl font-bold tracking-tight text-slate-900">
-            Centralized Integrated Record and Campus Administration
+            CIRCA-Management System
           </h1>
           <p className="text-base text-slate-600 max-w-2xl leading-relaxed">
             CIRCA is a structured school management platform designed for trustworthy administration, clear accountability, and strong protection of student welfare records.

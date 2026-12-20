@@ -31,7 +31,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
             onClick={() => handleNav('/')}
             className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            CIRCA
+            CIRCA-Management System
           </button>
 
           {/* Zone 2: 5 concise single-line nav links */}
@@ -111,9 +111,9 @@ export function PublicLayout({ children }: { children: ReactNode }) {
       <footer className="bg-slate-50 border-t border-slate-200 mt-auto">
         <div className="max-w-7xl mx-auto px-6 py-14 grid grid-cols-1 md:grid-cols-4 gap-10">
           <div className="md:col-span-2 space-y-3">
-            <div className="font-display text-lg font-bold tracking-tight text-slate-900">CIRCA</div>
+            <div className="font-display text-lg font-bold tracking-tight text-slate-900">CIRCA-Management System</div>
             <p className="text-sm text-slate-600 max-w-md leading-relaxed">
-              Centralized Integrated Record and Campus Administration. Multi-school digital operations designed for Rwandan educational institutions with strict school-level data isolation.
+              Multi-school digital operations designed for Rwandan educational institutions with strict school-level data isolation.
             </p>
             <p className="text-xs text-slate-500">
               Authorized adult access only · Students do not hold login accounts
@@ -140,7 +140,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
           </div>
         </div>
         <div className="border-t border-slate-200 px-6 py-5 max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-          <span>© {new Date().getFullYear()} CIRCA — Centralized Integrated Record and Campus Administration</span>
+          <span>© {new Date().getFullYear()} CIRCA-Management System</span>
           <span>Kigali, Rwanda</span>
         </div>
       </footer>
