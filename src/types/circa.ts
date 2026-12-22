@@ -385,4 +385,7 @@ export interface SystemServiceStatus {
   academyOwnerConfigured: boolean;
   publicRegistrationEnabled: boolean;
   firebaseProjectId: string;
+  emailConfigured: boolean;
+  emailProvider: string;
+  smtpHost: string;
 }

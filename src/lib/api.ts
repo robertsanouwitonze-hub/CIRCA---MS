@@ -144,3 +144,42 @@ export async function validateStudentImportRows(
   if (!res.ok) throw new Error(data.error || 'Import validation failed.');
   return data;
 }
+
+export interface BrevoEmailPayload {
+  to: string;
+  subject: string;
+  heading?: string;
+  message: string;
+  actionLabel?: string;
+  actionUrl?: string;
+}
+
+export async function sendBrevoEmail(
+  payload: BrevoEmailPayload
+): Promise<{ sent: boolean; configured?: boolean; error?: string }> {
+  try {
+    const token = await getIdToken();
+    const res = await fetch('/api/email/send', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await readJsonSafely<{ sent?: boolean; configured?: boolean; error?: string }>(
+      res,
+      'Email delivery request failed.'
+    );
+    return {
+      sent: Boolean(res.ok && data.sent),
+      configured: data.configured,
+      error: data.error,
+    };
+  } catch (err) {
+    return {
+      sent: false,
+      error: err instanceof Error ? err.message : 'Unable to send email.',
+    };
+  }
+}

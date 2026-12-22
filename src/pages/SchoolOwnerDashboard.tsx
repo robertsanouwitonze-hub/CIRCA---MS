@@ -40,6 +40,7 @@ import {
 } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { db, generateId, parseFriendlyError, recordAuditLog } from '../lib/firebase';
+import { sendBrevoEmail } from '../lib/api';
 import {
   SCHOOL_ROLE_LABELS,
   type Announcement,
@@ -87,6 +88,7 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
   const [invRole, setInvRole] = useState<SchoolRole>('teacher');
   const [invDept, setInvDept] = useState('');
   const [lastInviteLink, setLastInviteLink] = useState('');
+  const [inviteEmailStatus, setInviteEmailStatus] = useState<{ sent: boolean; message: string } | null>(null);
 
   // Department form
   const [deptName, setDeptName] = useState('');
@@ -180,13 +182,15 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
     e.preventDefault();
     if (!user) return;
     setLastInviteLink('');
+    setInviteEmailStatus(null);
+    const cleanEmail = invEmail.trim().toLowerCase();
     try {
       const id = generateId('sinv');
       await setDoc(doc(db, 'staff_invitations', id), {
         id,
         schoolId: school.id,
         schoolName: school.name,
-        email: invEmail.trim().toLowerCase(),
+        email: cleanEmail,
         role: invRole,
         departmentId: invDept,
         status: 'Active',
@@ -205,8 +209,22 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
         action: 'staff_invited',
         targetType: 'staff_invitation',
         targetId: id,
-        summary: `Invited ${invEmail.trim()} as ${invRole}.`,
+        summary: `Invited ${cleanEmail} as ${invRole}.`,
         outcome: 'Success',
+      });
+      const emailResult = await sendBrevoEmail({
+        to: cleanEmail,
+        subject: `Invitation to join ${school.name} on CIRCA-Management System`,
+        heading: `You have been invited as ${SCHOOL_ROLE_LABELS[invRole]}`,
+        message: `${school.name} has invited you (${cleanEmail}) to join their CIRCA-Management System workspace as ${SCHOOL_ROLE_LABELS[invRole]}. This invitation expires in 14 days.`,
+        actionLabel: 'Accept Invitation',
+        actionUrl: url,
+      });
+      setInviteEmailStatus({
+        sent: emailResult.sent,
+        message: emailResult.sent
+          ? `Invitation email sent to ${cleanEmail} via Brevo.`
+          : `Invitation saved, but email was not sent (${emailResult.error || 'Brevo SMTP unavailable'}). Share the link below directly.`,
       });
       setInvEmail('');
       await loadWorkspace();
@@ -447,7 +465,15 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
               </Field>
               <Button type="submit" className="w-full">Send School Invitation</Button>
               {lastInviteLink && (
-                <Alert tone="success" title="School-bound invitation link created">
+                <Alert
+                  tone={inviteEmailStatus?.sent ? 'success' : 'warning'}
+                  title={
+                    inviteEmailStatus?.sent
+                      ? 'Invitation emailed via Brevo'
+                      : 'Invitation link created (email not sent)'
+                  }
+                >
+                  {inviteEmailStatus && <p className="mb-2">{inviteEmailStatus.message}</p>}
                   <div className="break-all font-mono text-xs">{lastInviteLink}</div>
                 </Alert>
               )}

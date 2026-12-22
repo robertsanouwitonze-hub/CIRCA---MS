@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Request, type Response, type NextFunction } from 'express';
+import nodemailer from 'nodemailer';
 
 // Load public Firebase config (no secrets) to verify Firebase ID tokens
 function resolveFirebaseProjectId(): string {
@@ -25,6 +26,87 @@ const ACADEMY_OWNER_EMAIL = (process.env.ACADEMY_OWNER_EMAIL || 'robertsanouwito
   .toLowerCase();
 
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+
+// --- Brevo Email Configuration (REST API primary, Brevo SMTP fallback; Resend ignored) ---
+const BREVO_API_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
+
+function getBrevoEmailConfig() {
+  const apiKey = (process.env.BREVO_API_KEY || '').trim();
+  const senderEmail = (
+    process.env.EMAIL_FROM ||
+    process.env.BREVO_SENDER_EMAIL ||
+    (process.env.SMTP_USER && !process.env.SMTP_HOST?.toLowerCase().includes('resend.com')
+      ? process.env.SMTP_USER
+      : '')
+  ).trim();
+  const senderName = stripHeaderNewlines(
+    (process.env.BREVO_SENDER_NAME || 'CIRCA-Management System').slice(0, 100)
+  );
+
+  if (apiKey) {
+    return {
+      mode: 'api' as const,
+      configured: Boolean(senderEmail && isValidEmailAddress(senderEmail)),
+      apiKey,
+      senderEmail,
+      senderName,
+      provider: 'Brevo API',
+      host: 'api.brevo.com',
+      missingSender: !senderEmail || !isValidEmailAddress(senderEmail),
+    };
+  }
+
+  const rawHost = (process.env.SMTP_HOST || '').trim();
+  const isLegacyResend = rawHost.toLowerCase().includes('resend.com');
+  const host = !rawHost || isLegacyResend ? 'smtp-relay.brevo.com' : rawHost;
+  const parsedPort = Number(process.env.SMTP_PORT || '587');
+  const port = Number.isFinite(parsedPort) && parsedPort > 0 && parsedPort <= 65535 ? parsedPort : 587;
+  const secure = String(process.env.SMTP_SECURE || 'false').trim().toLowerCase() === 'true';
+  const user = isLegacyResend ? '' : (process.env.SMTP_USER || '').trim();
+  const pass = isLegacyResend ? '' : process.env.SMTP_PASS || '';
+  const from = (process.env.EMAIL_FROM || process.env.BREVO_SENDER_EMAIL || user).trim();
+
+  return {
+    mode: 'smtp' as const,
+    configured: Boolean(host && user && pass && from && isValidEmailAddress(from)),
+    host,
+    port,
+    secure,
+    user,
+    pass,
+    senderEmail: from,
+    senderName,
+    provider: 'Brevo SMTP',
+    missingSender: Boolean(user && pass && (!from || !isValidEmailAddress(from))),
+  };
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function stripHeaderNewlines(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').trim();
+}
+
+function safeHttpUrl(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function isValidEmailAddress(email: string): boolean {
+  return email.length <= 160 && /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(email);
+}
 
 // --- Firebase ID Token Verification (node:crypto + Google Public X.509 Certs) ---
 // Avoids bundling firebase-admin (~40MB+) inside serverless functions while performing
@@ -250,12 +332,175 @@ export function createApiApp() {
 
   // --- Public System Status (No secrets exposed) ---
   app.get('/api/system/status', (_req: Request, res: Response) => {
+    const emailCfg = getBrevoEmailConfig();
     res.json({
       academyOwnerConfigured: Boolean(ACADEMY_OWNER_EMAIL),
       publicRegistrationEnabled: process.env.PUBLIC_SCHOOL_REGISTRATION_ENABLED !== 'false',
       firebaseProjectId,
+      emailConfigured: emailCfg.configured,
+      emailProvider: emailCfg.provider,
+      smtpHost: emailCfg.host,
     });
   });
+
+  // --- Transactional Email via Brevo SMTP (Authenticated & Server-Templated) ---
+  app.post(
+    '/api/email/send',
+    requireFirebaseAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.authUser!;
+      if (!checkRateLimit(`email_send_${user.uid}`, 20, 15 * 60 * 1000)) {
+        res.status(429).json({
+          sent: false,
+          configured: true,
+          error: 'Email rate limit reached. Please wait 15 minutes before sending more emails.',
+        });
+        return;
+      }
+
+      const toRaw = typeof req.body?.to === 'string' ? stripHeaderNewlines(req.body.to) : '';
+      const subjectRaw = typeof req.body?.subject === 'string' ? stripHeaderNewlines(req.body.subject).slice(0, 160) : '';
+      const headingRaw = typeof req.body?.heading === 'string' ? req.body.heading.trim().slice(0, 140) : subjectRaw;
+      const messageRaw = typeof req.body?.message === 'string' ? req.body.message.trim().slice(0, 2000) : '';
+      const actionLabelRaw = typeof req.body?.actionLabel === 'string' ? req.body.actionLabel.trim().slice(0, 60) : '';
+      const actionUrlRaw = typeof req.body?.actionUrl === 'string' ? req.body.actionUrl.trim() : '';
+
+      const emailCfg = getBrevoEmailConfig();
+
+      if (!isValidEmailAddress(toRaw)) {
+        res.status(400).json({ sent: false, configured: emailCfg.configured, error: 'Valid recipient email address is required.' });
+        return;
+      }
+      if (!subjectRaw || !messageRaw) {
+        res.status(400).json({ sent: false, configured: emailCfg.configured, error: 'Email subject and message are required.' });
+        return;
+      }
+
+      const verifiedActionUrl = actionUrlRaw ? safeHttpUrl(actionUrlRaw) : null;
+      if (actionUrlRaw && !verifiedActionUrl) {
+        res.status(400).json({ sent: false, configured: emailCfg.configured, error: 'Action link must use http:// or https://.' });
+        return;
+      }
+
+      if (!emailCfg.configured) {
+        res.status(503).json({
+          sent: false,
+          configured: false,
+          error: emailCfg.missingSender
+            ? 'Set EMAIL_FROM to a verified sender email address in your Brevo account.'
+            : 'Brevo is not configured yet. Set BREVO_API_KEY and EMAIL_FROM (recommended), or set SMTP_HOST=smtp-relay.brevo.com, SMTP_PORT=587, SMTP_SECURE=false, SMTP_USER, and SMTP_PASS.',
+        });
+        return;
+      }
+
+      const safeHeading = escapeHtml(headingRaw || 'CIRCA Notification');
+      const safeMessageHtml = escapeHtml(messageRaw).replace(/\r?\n/g, '<br />');
+      const safeActionLabel = escapeHtml(actionLabelRaw || 'Open Link');
+      const safeActionHref = verifiedActionUrl ? escapeHtml(verifiedActionUrl) : '';
+
+      const actionBlockHtml = verifiedActionUrl
+        ? `<p style="margin:24px 0;"><a href="${safeActionHref}" style="display:inline-block;padding:10px 18px;background:#1d4ed8;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;font-size:14px;">${safeActionLabel}</a></p>
+           <p style="font-size:12px;color:#64748b;word-break:break-all;">Or copy this link: ${safeActionHref}</p>`
+        : '';
+
+      const html = `<!doctype html>
+<html>
+  <body style="margin:0;padding:24px;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;">
+    <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
+      <div style="padding:18px 24px;border-bottom:1px solid #e2e8f0;background:#f0f9ff;">
+        <div style="font-size:14px;font-weight:700;color:#0f172a;">CIRCA-Management System</div>
+      </div>
+      <div style="padding:24px;">
+        <h1 style="margin:0 0 12px 0;font-size:18px;font-weight:600;color:#0f172a;">${safeHeading}</h1>
+        <p style="margin:0;font-size:14px;line-height:1.6;color:#334155;">${safeMessageHtml}</p>
+        ${actionBlockHtml}
+      </div>
+      <div style="padding:14px 24px;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;">
+        Authorized adult communication from CIRCA-Management System.
+      </div>
+    </div>
+  </body>
+</html>`;
+
+      const textParts = [headingRaw, '', messageRaw];
+      if (verifiedActionUrl) {
+        textParts.push('', `${actionLabelRaw || 'Open Link'}: ${verifiedActionUrl}`);
+      }
+      const text = textParts.join('\n');
+
+      try {
+        if (emailCfg.mode === 'api') {
+          const brevoRes = await fetch(BREVO_API_ENDPOINT, {
+            method: 'POST',
+            headers: {
+              Accept: 'application/json',
+              'Content-Type': 'application/json',
+              'api-key': emailCfg.apiKey,
+            },
+            body: JSON.stringify({
+              sender: {
+                name: emailCfg.senderName,
+                email: emailCfg.senderEmail,
+              },
+              to: [{ email: toRaw }],
+              subject: subjectRaw,
+              htmlContent: html,
+              textContent: text,
+            }),
+            signal: AbortSignal.timeout(12000),
+          });
+
+          if (!brevoRes.ok) {
+            const errText = await brevoRes.text().catch(() => '');
+            console.error('Brevo API send failed:', brevoRes.status, errText.slice(0, 300));
+            res.status(502).json({
+              sent: false,
+              configured: true,
+              error: `Brevo API rejected the email (HTTP ${brevoRes.status}). Verify BREVO_API_KEY and that EMAIL_FROM is a verified sender in Brevo.`,
+            });
+            return;
+          }
+
+          res.json({ sent: true, configured: true, provider: 'Brevo API' });
+          return;
+        }
+
+        const transporter = nodemailer.createTransport({
+          host: emailCfg.host,
+          port: emailCfg.port,
+          secure: emailCfg.secure,
+          auth: {
+            user: emailCfg.user,
+            pass: emailCfg.pass,
+          },
+          connectionTimeout: 10000,
+          greetingTimeout: 10000,
+          socketTimeout: 15000,
+        });
+
+        await transporter.sendMail({
+          from: `"${emailCfg.senderName.replace(/"/g, '')}" <${stripHeaderNewlines(emailCfg.senderEmail)}>`,
+          to: toRaw,
+          subject: subjectRaw,
+          text,
+          html,
+        });
+
+        res.json({ sent: true, configured: true, provider: 'Brevo SMTP' });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Brevo delivery error';
+        console.error('Brevo email send failed:', msg);
+        res.status(502).json({
+          sent: false,
+          configured: true,
+          error:
+            emailCfg.mode === 'api'
+              ? 'Brevo API failed to send the email. Verify BREVO_API_KEY and EMAIL_FROM.'
+              : 'Brevo SMTP failed to send the email. Verify SMTP_USER, SMTP_PASS, and your verified sender address.',
+        });
+      }
+    }
+  );
 
   // --- CIRCA Academy Step 1: Email Authorization Check ---
   app.post('/api/academy/login/check-email', (req: Request, res: Response) => {

@@ -52,6 +52,7 @@ import {
   parseFriendlyError,
   recordAuditLog,
 } from '../lib/firebase';
+import { sendBrevoEmail } from '../lib/api';
 import type {
   AcademyInvitation,
   AcademyUser,
@@ -307,12 +308,33 @@ export function AcademyDashboard() {
       await loadAll();
 
       if (decision === 'Approved') {
+        const emailResult = await sendBrevoEmail({
+          to: reviewApp.officialEmail,
+          subject: `${reviewApp.schoolName} approved on CIRCA-Management System`,
+          heading: 'Your school workspace is ready',
+          message: `${reviewApp.schoolName} has been approved by CIRCA Academy. Use the link below with ${reviewApp.officialEmail} to activate your School Owner account.${decisionNotes.trim() ? `\n\nNotes: ${decisionNotes.trim()}` : ''}`,
+          actionLabel: 'Activate School Workspace',
+          actionUrl: ownerInviteUrl,
+        });
         setFeedback({
-          tone: 'success',
-          text: `${reviewApp.schoolName} approved and workspace created. Share this owner activation link: ${ownerInviteUrl}`,
+          tone: emailResult.sent ? 'success' : 'warning',
+          text: emailResult.sent
+            ? `${reviewApp.schoolName} approved and activation email sent to ${reviewApp.officialEmail} via Brevo. Link: ${ownerInviteUrl}`
+            : `${reviewApp.schoolName} approved and workspace created, but email was not sent (${emailResult.error || 'Brevo SMTP unavailable'}). Share this link directly: ${ownerInviteUrl}`,
         });
       } else {
-        setFeedback({ tone: 'success', text: `Application marked as ${decision}.` });
+        const emailResult = await sendBrevoEmail({
+          to: reviewApp.officialEmail,
+          subject: `CIRCA application update for ${reviewApp.schoolName}`,
+          heading: `Application status: ${decision}`,
+          message: `Your application for ${reviewApp.schoolName} was updated to "${decision}" by CIRCA Academy.${decisionNotes.trim() ? `\n\nNotes: ${decisionNotes.trim()}` : ''}`,
+        });
+        setFeedback({
+          tone: emailResult.sent ? 'success' : 'warning',
+          text: emailResult.sent
+            ? `Application marked as ${decision} and email notification sent via Brevo.`
+            : `Application marked as ${decision}. Email notification could not be sent (${emailResult.error || 'Brevo SMTP unavailable'}).`,
+        });
       }
     } catch (err) {
       setFeedback({ tone: 'error', text: parseFriendlyError(err) });
@@ -345,7 +367,18 @@ export function AcademyDashboard() {
       setSuspendSchoolTarget(null);
       setSuspendReason('');
       await loadAll();
-      setFeedback({ tone: 'success', text: `${school.name} status updated to ${status}.` });
+      const emailResult = await sendBrevoEmail({
+        to: school.officialEmail,
+        subject: `${school.name} status updated to ${status}`,
+        heading: `School status: ${status}`,
+        message: `CIRCA Academy updated the workspace status for ${school.name} to ${status}.${reason.trim() ? `\n\nReason: ${reason.trim()}` : ''}`,
+      });
+      setFeedback({
+        tone: emailResult.sent ? 'success' : 'warning',
+        text: emailResult.sent
+          ? `${school.name} status updated to ${status} and notification sent via Brevo.`
+          : `${school.name} status updated to ${status}. Email not sent (${emailResult.error || 'Brevo SMTP unavailable'}).`,
+      });
     } catch (err) {
       setFeedback({ tone: 'error', text: parseFriendlyError(err) });
     } finally {
@@ -579,6 +612,22 @@ export function AcademyDashboard() {
                   <div className="py-2.5 flex items-center justify-between">
                     <dt className="text-slate-600">Authentication &amp; Database</dt>
                     <dd className="text-xs font-medium text-emerald-700">Firebase</dd>
+                  </div>
+                  <div className="py-2.5 flex items-center justify-between">
+                    <dt className="text-slate-600">Email Service ({systemStatus?.emailProvider || 'Brevo'})</dt>
+                    <dd
+                      className={`text-xs font-medium ${
+                        systemStatus?.emailConfigured ? 'text-emerald-700' : 'text-amber-700'
+                      }`}
+                    >
+                      {systemStatus?.emailConfigured ? 'Configured' : 'Needs Brevo Credentials'}
+                    </dd>
+                  </div>
+                  <div className="py-2.5 flex items-center justify-between">
+                    <dt className="text-slate-600">Brevo Endpoint</dt>
+                    <dd className="font-mono text-xs text-slate-900">
+                      {systemStatus?.smtpHost || 'smtp-relay.brevo.com'}
+                    </dd>
                   </div>
                   <div className="py-2.5 flex items-center justify-between">
                     <dt className="text-slate-600">Public School Registration</dt>
