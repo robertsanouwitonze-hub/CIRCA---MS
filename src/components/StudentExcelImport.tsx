@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent } from 'react';
 import { Download, Upload } from 'lucide-react';
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { Alert, Button } from './ui';
 import {
   downloadStudentTemplate,
@@ -72,10 +72,13 @@ export function StudentExcelImport({
     let failed = 0;
 
     try {
-      for (const row of report.valid) {
-        try {
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < report.valid.length; i += CHUNK_SIZE) {
+        const slice = report.valid.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        for (const row of slice) {
           const id = generateId('stu');
-          await setDoc(doc(db, 'students', id), {
+          batch.set(doc(db, 'students', id), {
             id,
             schoolId,
             studentNumber: row.studentNumber,
@@ -93,9 +96,13 @@ export function StudentExcelImport({
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-          created += 1;
-        } catch {
-          failed += 1;
+        }
+        try {
+          await batch.commit();
+          created += slice.length;
+        } catch (batchErr) {
+          failed += slice.length;
+          setError(parseFriendlyError(batchErr));
         }
       }
 

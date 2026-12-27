@@ -438,6 +438,7 @@ export function StaffRoleDashboard({
             actorRole={membership.role}
             students={students}
             canApprove={membership.role === 'academic_staff' || membership.role === 'discipline_officer'}
+            canApproveMedical={isHealthOfficer}
           />
         )}
 

@@ -1166,9 +1166,23 @@ export function AcademyDashboard() {
                           size="sm"
                           variant="secondary"
                           onClick={async () => {
-                            const next = c.status === 'New' ? 'Reviewed' : 'Closed';
-                            await updateDoc(doc(db, 'contact_messages', c.id), { status: next });
-                            loadAll();
+                            setFeedback(null);
+                            try {
+                              const next = c.status === 'New' ? 'Reviewed' : 'Closed';
+                              await updateDoc(doc(db, 'contact_messages', c.id), { status: next });
+                              await recordAuditLog({
+                                scope: 'platform',
+                                actorRole: 'academy_owner',
+                                action: 'contact_status_updated',
+                                targetType: 'contact_message',
+                                targetId: c.id,
+                                summary: `Updated inquiry from ${c.email} to ${next}.`,
+                                outcome: 'Success',
+                              });
+                              await loadAll();
+                            } catch (err) {
+                              setFeedback({ tone: 'error', text: parseFriendlyError(err) });
+                            }
                           }}
                         >
                           Mark {c.status === 'New' ? 'Reviewed' : 'Closed'}

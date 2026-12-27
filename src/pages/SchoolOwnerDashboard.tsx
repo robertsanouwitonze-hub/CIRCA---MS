@@ -532,11 +532,27 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
                               size="sm"
                               variant="danger"
                               onClick={async () => {
-                                await updateDoc(doc(db, 'staff_invitations', inv.id), {
-                                  status: 'Revoked',
-                                  updatedAt: serverTimestamp(),
-                                });
-                                loadWorkspace();
+                                setFeedback(null);
+                                try {
+                                  await updateDoc(doc(db, 'staff_invitations', inv.id), {
+                                    status: 'Revoked',
+                                    updatedAt: serverTimestamp(),
+                                  });
+                                  await recordAuditLog({
+                                    scope: 'school',
+                                    schoolId: school.id,
+                                    actorRole: 'school_owner',
+                                    action: 'staff_invitation_revoked',
+                                    targetType: 'staff_invitation',
+                                    targetId: inv.id,
+                                    summary: `Revoked invitation for ${inv.email}.`,
+                                    outcome: 'Success',
+                                  });
+                                  setFeedback({ tone: 'success', text: `Invitation for ${inv.email} revoked.` });
+                                  await loadWorkspace();
+                                } catch (err) {
+                                  setFeedback({ tone: 'error', text: parseFriendlyError(err) });
+                                }
                               }}
                             >
                               Revoke

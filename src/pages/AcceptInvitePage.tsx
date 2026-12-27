@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { PublicLayout } from '../components/PublicLayout';
 import { Alert, Button } from '../components/ui';
 import { useRouter } from '../context/RouterContext';
@@ -69,7 +69,8 @@ export function AcceptInvitePage() {
     setError('');
     try {
       const memberId = `${invite.schoolId}_${user.uid}`;
-      await setDoc(doc(db, 'school_users', memberId), {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'school_users', memberId), {
         id: memberId,
         schoolId: invite.schoolId,
         uid: user.uid,
@@ -83,11 +84,13 @@ export function AcceptInvitePage() {
         updatedAt: serverTimestamp(),
       });
 
-      await updateDoc(doc(db, 'staff_invitations', invite.id), {
+      batch.update(doc(db, 'staff_invitations', invite.id), {
         status: 'Accepted',
         acceptedByUid: user.uid,
         updatedAt: serverTimestamp(),
       });
+
+      await batch.commit();
 
       await recordAuditLog({
         scope: 'school',

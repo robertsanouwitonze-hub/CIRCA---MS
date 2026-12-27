@@ -241,11 +241,26 @@ export function HealthManagementModule({
                         size="sm"
                         variant="secondary"
                         onClick={async () => {
-                          await updateDoc(doc(db, 'health_visits', v.id), {
-                            followUpStatus: 'Completed',
-                            updatedAt: serverTimestamp(),
-                          });
-                          loadHealth();
+                          setError('');
+                          try {
+                            await updateDoc(doc(db, 'health_visits', v.id), {
+                              followUpStatus: 'Completed',
+                              updatedAt: serverTimestamp(),
+                            });
+                            await recordAuditLog({
+                              scope: 'school',
+                              schoolId,
+                              actorRole: 'health_officer',
+                              action: 'health_followup_completed',
+                              targetType: 'health_visit',
+                              targetId: v.id,
+                              summary: `Marked health follow-up completed for ${v.studentName}.`,
+                              outcome: 'Success',
+                            });
+                            await loadHealth();
+                          } catch (err) {
+                            setError(parseFriendlyError(err));
+                          }
                         }}
                       >
                         Mark Completed
@@ -446,11 +461,26 @@ export function DisciplineManagementModule({
                       size="sm"
                       variant="secondary"
                       onClick={async () => {
-                        await updateDoc(doc(db, 'discipline_records', r.id), {
-                          followUpStatus: 'Resolved',
-                          updatedAt: serverTimestamp(),
-                        });
-                        loadDiscipline();
+                        setError('');
+                        try {
+                          await updateDoc(doc(db, 'discipline_records', r.id), {
+                            followUpStatus: 'Resolved',
+                            updatedAt: serverTimestamp(),
+                          });
+                          await recordAuditLog({
+                            scope: 'school',
+                            schoolId,
+                            actorRole,
+                            action: 'discipline_record_resolved',
+                            targetType: 'discipline_record',
+                            targetId: r.id,
+                            summary: `Marked discipline incident resolved for ${r.studentName}.`,
+                            outcome: 'Success',
+                          });
+                          await loadDiscipline();
+                        } catch (err) {
+                          setError(parseFriendlyError(err));
+                        }
                       }}
                     >
                       Resolve
@@ -474,6 +504,7 @@ export function PermissionManagementModule({
   actorRole,
   students,
   canApprove,
+  canApproveMedical = false,
 }: {
   schoolId: string;
   actorUid: string;
@@ -481,6 +512,7 @@ export function PermissionManagementModule({
   actorRole: string;
   students: Student[];
   canApprove: boolean;
+  canApproveMedical?: boolean;
 }) {
   const [items, setItems] = useState<PermissionRequest[]>([]);
   const [error, setError] = useState('');
@@ -639,12 +671,14 @@ export function PermissionManagementModule({
                 <td className="px-4 py-3 text-xs text-slate-600">{p.requestedByName}</td>
                 <td className="px-4 py-3"><StatusText status={p.status} /></td>
                 <td className="px-4 py-3 text-right space-x-2">
-                  {canApprove && p.status === 'Pending' && (
-                    <>
-                      <Button size="sm" onClick={() => handleDecision(p, 'Approved')}>Approve</Button>
-                      <Button size="sm" variant="danger" onClick={() => handleDecision(p, 'Rejected')}>Reject</Button>
-                    </>
-                  )}
+                  {p.status === 'Pending' &&
+                    (canApprove || (canApproveMedical && p.category === 'Medical Leave')) &&
+                    (actorRole === 'school_owner' || p.requestedByUid !== actorUid) && (
+                      <>
+                        <Button size="sm" onClick={() => handleDecision(p, 'Approved')}>Approve</Button>
+                        <Button size="sm" variant="danger" onClick={() => handleDecision(p, 'Rejected')}>Reject</Button>
+                      </>
+                    )}
                 </td>
               </tr>
             ))}

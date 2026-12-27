@@ -540,7 +540,11 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           (hasAcademyPerm('manage_invitations') && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'label', 'maxUses', 'expiresAtMs', 'updatedAt'])) ||
-          (existing().status == 'Active' && incoming().usedCount == existing().usedCount + 1 && incoming().usedCount <= existing().maxUses && incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'updatedAt']))
+          (existing().status == 'Active' &&
+            existing().expiresAtMs > request.time.toMillis() &&
+            incoming().usedCount == existing().usedCount + 1 &&
+            incoming().usedCount <= existing().maxUses &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'updatedAt']))
         );
     }
 
@@ -558,6 +562,7 @@ service cloud.firestore {
           (incoming().invitationId != '' &&
             exists(/databases/$(database)/documents/academy_invitations/$(incoming().invitationId)) &&
             get(/databases/$(database)/documents/academy_invitations/$(incoming().invitationId)).data.status == 'Active' &&
+            get(/databases/$(database)/documents/academy_invitations/$(incoming().invitationId)).data.expiresAtMs > request.time.toMillis() &&
             get(/databases/$(database)/documents/academy_invitations/$(incoming().invitationId)).data.usedCount < get(/databases/$(database)/documents/academy_invitations/$(incoming().invitationId)).data.maxUses) ||
           (!exists(/databases/$(database)/documents/platform_settings/config) ||
             get(/databases/$(database)/documents/platform_settings/config).data.publicRegistrationEnabled == true)
@@ -618,6 +623,7 @@ service cloud.firestore {
             incoming().invitationId != '' &&
             exists(/databases/$(database)/documents/staff_invitations/$(incoming().invitationId)) &&
             get(/databases/$(database)/documents/staff_invitations/$(incoming().invitationId)).data.status == 'Active' &&
+            get(/databases/$(database)/documents/staff_invitations/$(incoming().invitationId)).data.expiresAtMs > request.time.toMillis() &&
             get(/databases/$(database)/documents/staff_invitations/$(incoming().invitationId)).data.schoolId == incoming().schoolId &&
             get(/databases/$(database)/documents/staff_invitations/$(incoming().invitationId)).data.role == incoming().role &&
             get(/databases/$(database)/documents/staff_invitations/$(incoming().invitationId)).data.email == request.auth.token.email)
@@ -670,6 +676,7 @@ service cloud.firestore {
           (hasAcademyPerm('manage_schools') && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
           (isSignedIn() &&
             existing().status == 'Active' &&
+            existing().expiresAtMs > request.time.toMillis() &&
             existing().email == request.auth.token.email &&
             incoming().status == 'Accepted' &&
             incoming().acceptedByUid == request.auth.uid &&
@@ -884,7 +891,15 @@ service cloud.firestore {
         incoming().requestedByUid == existing().requestedByUid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'academic_staff', 'discipline_officer']) &&
+        existing().status == 'Pending' &&
+        incoming().status in ['Approved', 'Rejected'] &&
+        incoming().approvedByUid == request.auth.uid && (
+          isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'academic_staff', 'discipline_officer']) ||
+          (existing().category == 'Medical Leave' && isActiveSchoolRole(existing().schoolId, 'health_officer'))
+        ) && (
+          isActiveSchoolOwner(existing().schoolId) ||
+          existing().requestedByUid != request.auth.uid
+        ) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedByUid', 'approvedByName', 'decisionNotes', 'updatedAt']);
     }
 
@@ -961,7 +976,13 @@ service cloud.firestore {
       allow create: if isValidId(logId) && isSignedIn() && isValidAuditLog(incoming()) &&
         incoming().id == logId &&
         incoming().actorUid == request.auth.uid &&
-        incoming().createdAt == request.time;
+        incoming().createdAt == request.time && (
+          (incoming().scope == 'platform' && isAcademyOwnerOrStaff()) ||
+          (incoming().scope == 'school' &&
+            incoming().schoolId != '' &&
+            hasSchoolMembership(incoming().schoolId) &&
+            incoming().actorRole == schoolMemberRole(incoming().schoolId))
+        );
       allow update, delete: if false;
     }
 
