@@ -101,6 +101,16 @@ service cloud.firestore {
       return isActiveSchoolMember(schoolId) && schoolMemberRole(schoolId) in roles;
     }
 
+    function isSchoolStaffAny(schoolId) {
+      return isActiveSchoolStaffRole(schoolId, ['school_owner', 'director', 'teacher', 'academic_staff', 'animateur', 'health_officer', 'discipline_officer', 'staff']);
+    }
+
+    function canAccessCaseCategory(schoolId, category) {
+      return (category == 'medical' && isActiveSchoolRole(schoolId, 'health_officer')) ||
+        (category == 'welfare' && isActiveSchoolStaffRole(schoolId, ['animateur', 'school_owner', 'director'])) ||
+        (category == 'discipline' && isActiveSchoolStaffRole(schoolId, ['discipline_officer', 'school_owner', 'director']));
+    }
+
     function isStr(val, minLen, maxLen) {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
@@ -207,7 +217,7 @@ service cloud.firestore {
         isValidId(d.uid) &&
         isValidEmail(d.email) &&
         isStr(d.displayName, 1, 140) &&
-        d.role in ['school_owner', 'teacher', 'academic_staff', 'health_officer', 'discipline_officer', 'staff', 'parent'] &&
+        d.role in ['school_owner', 'director', 'teacher', 'academic_staff', 'animateur', 'health_officer', 'discipline_officer', 'staff', 'parent'] &&
         d.status in ['Active', 'Pending', 'Deactivated'] &&
         isOptStr(d.departmentId, 128) &&
         isOptStr(d.invitationId, 128) &&
@@ -222,7 +232,7 @@ service cloud.firestore {
         isValidId(d.schoolId) &&
         isStr(d.schoolName, 1, 160) &&
         isValidEmail(d.email) &&
-        d.role in ['school_owner', 'teacher', 'academic_staff', 'health_officer', 'discipline_officer', 'staff', 'parent'] &&
+        d.role in ['school_owner', 'director', 'teacher', 'academic_staff', 'animateur', 'health_officer', 'discipline_officer', 'staff', 'parent'] &&
         isOptStr(d.departmentId, 128) &&
         d.status in ['Active', 'Accepted', 'Revoked', 'Expired'] &&
         d.expiresAtMs is int &&
@@ -423,15 +433,84 @@ service cloud.firestore {
     }
 
     function isValidNotification(d) {
-      return d.keys().hasAll(['id', 'schoolId', 'recipientUid', 'title', 'body', 'category', 'read', 'createdAt']) &&
-        d.keys().hasOnly(['id', 'schoolId', 'recipientUid', 'title', 'body', 'category', 'read', 'createdAt']) &&
+      return d.keys().hasAll(['id', 'schoolId', 'recipientUid', 'targetRole', 'relatedCaseId', 'priority', 'title', 'body', 'category', 'read', 'createdAt']) &&
+        d.keys().hasOnly(['id', 'schoolId', 'recipientUid', 'targetRole', 'relatedCaseId', 'priority', 'title', 'body', 'category', 'read', 'createdAt']) &&
         isValidId(d.id) &&
         isOptStr(d.schoolId, 128) &&
         isValidId(d.recipientUid) &&
+        isOptStr(d.targetRole, 60) &&
+        isOptStr(d.relatedCaseId, 128) &&
+        d.priority in ['Low', 'Normal', 'High', 'Urgent'] &&
         isStr(d.title, 1, 180) &&
         isOptStr(d.body, 1000) &&
         isOptStr(d.category, 60) &&
         d.read is bool &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidStudentCase(d) {
+      return d.keys().hasAll(['id', 'schoolId', 'studentId', 'studentNumber', 'sdmsNumber', 'studentName', 'category', 'priority', 'status', 'reportedByUid', 'reportedByName', 'reportedByRole', 'assignedRole', 'description', 'actionsTaken', 'followUpNotes', 'activityId', 'verificationCode', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'schoolId', 'studentId', 'studentNumber', 'sdmsNumber', 'studentName', 'category', 'priority', 'status', 'reportedByUid', 'reportedByName', 'reportedByRole', 'assignedRole', 'description', 'actionsTaken', 'followUpNotes', 'activityId', 'verificationCode', 'createdAt', 'updatedAt']) &&
+        isValidId(d.id) &&
+        isValidId(d.schoolId) &&
+        isValidId(d.studentId) &&
+        isOptStr(d.studentNumber, 64) &&
+        isOptStr(d.sdmsNumber, 64) &&
+        isStr(d.studentName, 1, 180) &&
+        d.category in ['medical', 'welfare', 'discipline'] &&
+        d.priority in ['Low', 'Normal', 'High', 'Urgent'] &&
+        d.status in ['Open', 'In Review', 'Action Taken', 'Follow-Up Required', 'Resolved', 'Closed'] &&
+        isValidId(d.reportedByUid) &&
+        isOptStr(d.reportedByName, 140) &&
+        isOptStr(d.reportedByRole, 60) &&
+        d.assignedRole in ['health_officer', 'animateur', 'discipline_officer'] &&
+        isStr(d.description, 3, 2000) &&
+        isOptStr(d.actionsTaken, 2000) &&
+        isOptStr(d.followUpNotes, 2000) &&
+        isOptStr(d.activityId, 128) &&
+        isOptStr(d.verificationCode, 64) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidStudentActivity(d) {
+      return d.keys().hasAll(['id', 'schoolId', 'studentId', 'studentNumber', 'sdmsNumber', 'studentName', 'date', 'category', 'currentStatus', 'responsibleRole', 'verificationCode', 'returnedConfirmed', 'returnConfirmedByName', 'returnConfirmedAtMs', 'linkedCaseId', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'schoolId', 'studentId', 'studentNumber', 'sdmsNumber', 'studentName', 'date', 'category', 'currentStatus', 'responsibleRole', 'verificationCode', 'returnedConfirmed', 'returnConfirmedByName', 'returnConfirmedAtMs', 'linkedCaseId', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        isValidId(d.id) &&
+        isValidId(d.schoolId) &&
+        isValidId(d.studentId) &&
+        isOptStr(d.studentNumber, 64) &&
+        isOptStr(d.sdmsNumber, 64) &&
+        isStr(d.studentName, 1, 180) &&
+        isStr(d.date, 8, 20) &&
+        d.category in ['Illness / Health', 'Welfare', 'Discipline', 'Permission'] &&
+        d.currentStatus in ['Reported', 'In Progress', 'Cleared to Return', 'Returned', 'Closed'] &&
+        isOptStr(d.responsibleRole, 60) &&
+        isOptStr(d.verificationCode, 64) &&
+        d.returnedConfirmed is bool &&
+        isOptStr(d.returnConfirmedByName, 140) &&
+        d.returnConfirmedAtMs is int && d.returnConfirmedAtMs >= 0 &&
+        isOptStr(d.linkedCaseId, 128) &&
+        isValidId(d.createdByUid) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidCaseHistory(d) {
+      return d.keys().hasAll(['id', 'schoolId', 'caseId', 'studentId', 'category', 'action', 'previousStatus', 'newStatus', 'notes', 'actorUid', 'actorName', 'actorRole', 'createdAt']) &&
+        d.keys().hasOnly(['id', 'schoolId', 'caseId', 'studentId', 'category', 'action', 'previousStatus', 'newStatus', 'notes', 'actorUid', 'actorName', 'actorRole', 'createdAt']) &&
+        isValidId(d.id) &&
+        isValidId(d.schoolId) &&
+        isValidId(d.caseId) &&
+        isValidId(d.studentId) &&
+        d.category in ['medical', 'welfare', 'discipline'] &&
+        isStr(d.action, 1, 120) &&
+        isOptStr(d.previousStatus, 40) &&
+        isOptStr(d.newStatus, 40) &&
+        isOptStr(d.notes, 1500) &&
+        isValidId(d.actorUid) &&
+        isOptStr(d.actorName, 140) &&
+        isOptStr(d.actorRole, 60) &&
         d.createdAt is timestamp;
     }
 
@@ -489,21 +568,177 @@ service cloud.firestore {
         d.createdAt is timestamp;
     }
 
+    function isValidModuleFlags(m) {
+      return m is map &&
+        m.keys().hasAll(['permissions', 'attendance', 'academics', 'health', 'discipline', 'announcements', 'parentPortal', 'excelImport']) &&
+        m.keys().hasOnly(['permissions', 'attendance', 'academics', 'health', 'discipline', 'announcements', 'parentPortal', 'excelImport']) &&
+        m.permissions is bool && m.attendance is bool && m.academics is bool && m.health is bool &&
+        m.discipline is bool && m.announcements is bool && m.parentPortal is bool && m.excelImport is bool;
+    }
+
+    function isValidGlobalControlConfig(d) {
+      return d.keys().hasAll([
+          'platformName', 'tagline', 'publicRegistrationEnabled', 'maintenanceMode', 'maintenanceMessage',
+          'defaultInvitationExpiryDays', 'supportEmail', 'supportPhone', 'securityNotes',
+          'sessionTimeoutMinutes', 'enforceEmailVerificationForStaff', 'enforceEmailVerificationForInvites',
+          'preventSelfApproval', 'maxImportRows', 'passwordMinLength',
+          'globalModules', 'featureFlags',
+          'defaultMaxStudents', 'defaultMaxStaff', 'defaultMaxClassrooms', 'defaultMaxDepartments', 'maxSchoolsAllowed',
+          'defaultTier', 'tierLimits', 'defaultPermissionWorkflows',
+          'auditRetentionDays', 'permissionRetentionDays', 'healthRetentionDays', 'autoArchiveSuspendedDays', 'storageQuotaMbPerSchool',
+          'currentAcademicYear', 'currentTerm', 'terms',
+          'defaultLanguage', 'timezone', 'dateFormat', 'country', 'currency',
+          'configVersion', 'updatedByUid', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'platformName', 'tagline', 'publicRegistrationEnabled', 'maintenanceMode', 'maintenanceMessage',
+          'defaultInvitationExpiryDays', 'supportEmail', 'supportPhone', 'securityNotes',
+          'sessionTimeoutMinutes', 'enforceEmailVerificationForStaff', 'enforceEmailVerificationForInvites',
+          'preventSelfApproval', 'maxImportRows', 'passwordMinLength',
+          'globalModules', 'featureFlags',
+          'defaultMaxStudents', 'defaultMaxStaff', 'defaultMaxClassrooms', 'defaultMaxDepartments', 'maxSchoolsAllowed',
+          'defaultTier', 'tierLimits', 'defaultPermissionWorkflows',
+          'auditRetentionDays', 'permissionRetentionDays', 'healthRetentionDays', 'autoArchiveSuspendedDays', 'storageQuotaMbPerSchool',
+          'currentAcademicYear', 'currentTerm', 'terms',
+          'defaultLanguage', 'timezone', 'dateFormat', 'country', 'currency',
+          'configVersion', 'updatedByUid', 'updatedAt'
+        ]) &&
+        isStr(d.platformName, 2, 120) &&
+        isOptStr(d.tagline, 240) &&
+        d.publicRegistrationEnabled is bool &&
+        d.maintenanceMode is bool &&
+        isOptStr(d.maintenanceMessage, 600) &&
+        d.defaultInvitationExpiryDays is int && d.defaultInvitationExpiryDays >= 1 && d.defaultInvitationExpiryDays <= 365 &&
+        isValidEmail(d.supportEmail) &&
+        isOptStr(d.supportPhone, 40) &&
+        isOptStr(d.securityNotes, 1000) &&
+        d.sessionTimeoutMinutes is int && d.sessionTimeoutMinutes >= 15 && d.sessionTimeoutMinutes <= 1440 &&
+        d.enforceEmailVerificationForStaff is bool &&
+        d.enforceEmailVerificationForInvites is bool &&
+        d.preventSelfApproval is bool &&
+        d.maxImportRows is int && d.maxImportRows >= 10 && d.maxImportRows <= 5000 &&
+        d.passwordMinLength is int && d.passwordMinLength >= 6 && d.passwordMinLength <= 32 &&
+        isValidModuleFlags(d.globalModules) &&
+        d.featureFlags is map && d.featureFlags.size() <= 10 &&
+        d.defaultMaxStudents is int && d.defaultMaxStudents >= 10 && d.defaultMaxStudents <= 20000 &&
+        d.defaultMaxStaff is int && d.defaultMaxStaff >= 5 && d.defaultMaxStaff <= 2000 &&
+        d.defaultMaxClassrooms is int && d.defaultMaxClassrooms >= 1 && d.defaultMaxClassrooms <= 500 &&
+        d.defaultMaxDepartments is int && d.defaultMaxDepartments >= 1 && d.defaultMaxDepartments <= 200 &&
+        d.maxSchoolsAllowed is int && d.maxSchoolsAllowed >= 1 && d.maxSchoolsAllowed <= 10000 &&
+        d.defaultTier in ['Pilot', 'Standard', 'Enterprise'] &&
+        d.tierLimits is map && d.tierLimits.keys().hasAll(['Pilot', 'Standard', 'Enterprise']) && d.tierLimits.keys().hasOnly(['Pilot', 'Standard', 'Enterprise']) &&
+        d.defaultPermissionWorkflows is map && d.defaultPermissionWorkflows.size() <= 10 &&
+        d.auditRetentionDays is int && d.auditRetentionDays >= 30 && d.auditRetentionDays <= 3650 &&
+        d.permissionRetentionDays is int && d.permissionRetentionDays >= 30 && d.permissionRetentionDays <= 3650 &&
+        d.healthRetentionDays is int && d.healthRetentionDays >= 7 && d.healthRetentionDays <= 3650 &&
+        d.autoArchiveSuspendedDays is int && d.autoArchiveSuspendedDays >= 7 && d.autoArchiveSuspendedDays <= 3650 &&
+        d.storageQuotaMbPerSchool is int && d.storageQuotaMbPerSchool >= 50 && d.storageQuotaMbPerSchool <= 50000 &&
+        isStr(d.currentAcademicYear, 4, 20) &&
+        isStr(d.currentTerm, 1, 40) &&
+        d.terms is list && d.terms.size() >= 1 && d.terms.size() <= 10 &&
+        d.defaultLanguage in ['en', 'fr', 'rw'] &&
+        isStr(d.timezone, 2, 80) &&
+        d.dateFormat in ['YYYY-MM-DD', 'DD/MM/YYYY', 'MMM D, YYYY'] &&
+        isStr(d.country, 2, 80) &&
+        isStr(d.currency, 1, 12) &&
+        d.configVersion is int && d.configVersion >= 1 && d.configVersion <= 100000 &&
+        isValidId(d.updatedByUid) &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidSchoolSettingsOverride(d) {
+      return d.keys().hasAll(['schoolId', 'tier', 'isPilot', 'enabledModules', 'maxStudents', 'maxStaff', 'maxClassrooms', 'maxDepartments', 'customAcademicYear', 'customTerm', 'notes', 'updatedByUid', 'updatedAt']) &&
+        d.keys().hasOnly(['schoolId', 'tier', 'isPilot', 'enabledModules', 'maxStudents', 'maxStaff', 'maxClassrooms', 'maxDepartments', 'customAcademicYear', 'customTerm', 'notes', 'updatedByUid', 'updatedAt']) &&
+        isValidId(d.schoolId) &&
+        d.tier in ['Pilot', 'Standard', 'Enterprise'] &&
+        d.isPilot is bool &&
+        isValidModuleFlags(d.enabledModules) &&
+        d.maxStudents is int && d.maxStudents >= 10 && d.maxStudents <= 20000 &&
+        d.maxStaff is int && d.maxStaff >= 5 && d.maxStaff <= 2000 &&
+        d.maxClassrooms is int && d.maxClassrooms >= 1 && d.maxClassrooms <= 500 &&
+        d.maxDepartments is int && d.maxDepartments >= 1 && d.maxDepartments <= 200 &&
+        isOptStr(d.customAcademicYear, 20) &&
+        isOptStr(d.customTerm, 40) &&
+        isOptStr(d.notes, 1000) &&
+        isValidId(d.updatedByUid) &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidConfigHistory(d) {
+      return d.keys().hasAll(['id', 'scope', 'schoolId', 'category', 'versionLabel', 'changeSummary', 'snapshot', 'actorUid', 'actorEmail', 'createdAt']) &&
+        d.keys().hasOnly(['id', 'scope', 'schoolId', 'category', 'versionLabel', 'changeSummary', 'snapshot', 'actorUid', 'actorEmail', 'createdAt']) &&
+        isValidId(d.id) &&
+        d.scope in ['global', 'school'] &&
+        isOptStr(d.schoolId, 128) &&
+        isStr(d.category, 1, 80) &&
+        isStr(d.versionLabel, 1, 60) &&
+        isStr(d.changeSummary, 1, 600) &&
+        d.snapshot is map && d.snapshot.size() <= 60 &&
+        isValidId(d.actorUid) &&
+        isOptStr(d.actorEmail, 160) &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidPlatformAnnouncement(d) {
+      return d.keys().hasAll(['id', 'title', 'body', 'targetScope', 'severity', 'active', 'authorUid', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'title', 'body', 'targetScope', 'severity', 'active', 'authorUid', 'createdAt', 'updatedAt']) &&
+        isValidId(d.id) &&
+        isStr(d.title, 2, 180) &&
+        isStr(d.body, 2, 2000) &&
+        d.targetScope in ['all', 'active', 'pilot'] &&
+        d.severity in ['info', 'warning', 'critical'] &&
+        d.active is bool &&
+        isValidId(d.authorUid) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidNotificationTemplate(d) {
+      return d.keys().hasAll(['id', 'label', 'subject', 'heading', 'body', 'updatedByUid', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'label', 'subject', 'heading', 'body', 'updatedByUid', 'updatedAt']) &&
+        d.id in ['school_approved', 'school_rejected', 'school_suspended', 'staff_invited', 'permission_approved', 'permission_rejected'] &&
+        isStr(d.label, 2, 120) &&
+        isStr(d.subject, 2, 200) &&
+        isStr(d.heading, 2, 200) &&
+        isStr(d.body, 2, 2500) &&
+        isValidId(d.updatedByUid) &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidDocumentTemplate(d) {
+      return d.keys().hasAll(['id', 'label', 'headerTitle', 'headerSubtitle', 'footerText', 'verificationNotice', 'showSchoolId', 'showSignatureLine', 'showTimestamp', 'updatedByUid', 'updatedAt']) &&
+        d.keys().hasOnly(['id', 'label', 'headerTitle', 'headerSubtitle', 'footerText', 'verificationNotice', 'showSchoolId', 'showSignatureLine', 'showTimestamp', 'updatedByUid', 'updatedAt']) &&
+        d.id in ['permission_slip', 'school_certificate', 'attendance_report'] &&
+        isStr(d.label, 2, 120) &&
+        isStr(d.headerTitle, 2, 200) &&
+        isOptStr(d.headerSubtitle, 240) &&
+        isOptStr(d.footerText, 500) &&
+        isOptStr(d.verificationNotice, 500) &&
+        d.showSchoolId is bool &&
+        d.showSignatureLine is bool &&
+        d.showTimestamp is bool &&
+        isValidId(d.updatedByUid) &&
+        d.updatedAt is timestamp;
+    }
+
     // ---- Collection Security Rules ----
 
-    // 1. Platform Settings & Immutable First-Run Owner Claim Lock
+    // 1. Platform Settings, Global Control Center & Immutable First-Run Owner Claim Lock
     match /platform_settings/{settingId} {
-      allow get: if isValidId(settingId) && (settingId == 'config' || settingId == 'owner_claim');
+      allow get: if isValidId(settingId) && (settingId == 'config' || settingId == 'owner_claim' || settingId == 'control_center');
       allow create: if isValidId(settingId) && isAcademyOwner() && (
         (settingId == 'config' && isValidPlatformSettings(incoming()) && incoming().updatedAt == request.time) ||
+        (settingId == 'control_center' && isValidGlobalControlConfig(incoming()) && incoming().updatedByUid == request.auth.uid && incoming().updatedAt == request.time) ||
         (settingId == 'owner_claim' &&
           incoming().keys().hasAll(['claimed', 'claimedAt']) &&
           incoming().keys().hasOnly(['claimed', 'claimedAt']) &&
           incoming().claimed == true &&
           incoming().claimedAt == request.time)
       );
-      allow update: if isValidId(settingId) && settingId == 'config' && isAcademyOwner() &&
-        isValidPlatformSettings(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) && isAcademyOwner() && (
+        (settingId == 'config' && isValidPlatformSettings(incoming()) && incoming().updatedAt == request.time) ||
+        (settingId == 'control_center' && isValidGlobalControlConfig(incoming()) && incoming().updatedByUid == request.auth.uid && incoming().updatedAt == request.time)
+      );
     }
 
     // 2. Academy Users (Owner & Limited Platform Staff)
@@ -606,11 +841,13 @@ service cloud.firestore {
       allow get: if isValidCompositeId(memberId) && (
         isAcademyOwnerOrStaff() ||
         (isSignedIn() && existing().uid == request.auth.uid) ||
-        isSchoolOwnerAnyStatus(existing().schoolId)
+        isSchoolOwnerAnyStatus(existing().schoolId) ||
+        isActiveSchoolRole(existing().schoolId, 'director')
       );
       allow list: if isAcademyOwnerOrStaff() ||
         (isSignedIn() && resource.data.uid == request.auth.uid) ||
-        isSchoolOwnerAnyStatus(resource.data.schoolId);
+        isSchoolOwnerAnyStatus(resource.data.schoolId) ||
+        isActiveSchoolRole(resource.data.schoolId, 'director');
       allow create: if isValidCompositeId(memberId) && isValidSchoolUser(incoming()) &&
         memberId == incoming().schoolId + '_' + incoming().uid &&
         incoming().createdAt == request.time &&
@@ -723,15 +960,15 @@ service cloud.firestore {
     // 10. Students (NO student login accounts; strict school isolation)
     match /students/{studentId} {
       allow get: if isValidId(studentId) && (
-        isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'teacher', 'academic_staff', 'health_officer', 'discipline_officer', 'staff']) ||
+        isSchoolStaffAny(existing().schoolId) ||
         (isActiveSchoolRole(existing().schoolId, 'parent') && existing().parentUid == request.auth.uid)
       );
-      allow list: if isActiveSchoolStaffRole(resource.data.schoolId, ['school_owner', 'teacher', 'academic_staff', 'health_officer', 'discipline_officer', 'staff']) ||
+      allow list: if isSchoolStaffAny(resource.data.schoolId) ||
         (isActiveSchoolRole(resource.data.schoolId, 'parent') && resource.data.parentUid == request.auth.uid);
       allow create: if isValidId(studentId) && isValidStudent(incoming()) &&
         incoming().id == studentId &&
         incoming().createdByUid == request.auth.uid &&
-        isActiveSchoolStaffRole(incoming().schoolId, ['school_owner', 'academic_staff']) &&
+        isActiveSchoolStaffRole(incoming().schoolId, ['school_owner', 'director', 'academic_staff']) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(studentId) && isValidStudent(incoming()) &&
@@ -740,7 +977,7 @@ service cloud.firestore {
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'academic_staff']) &&
+        isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'director', 'academic_staff']) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['studentNumber', 'sdmsNumber', 'firstName', 'lastName', 'classroomId', 'classroomName', 'gradeLevel', 'parentName', 'parentPhone', 'parentUid', 'enrollmentStatus', 'updatedAt']);
       allow delete: if isValidId(studentId) && isActiveSchoolOwner(existing().schoolId);
     }
@@ -769,44 +1006,44 @@ service cloud.firestore {
     // 12. Attendance
     match /attendance/{attendanceId} {
       allow get: if isValidId(attendanceId) && (
-        isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'teacher', 'academic_staff']) ||
+        isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'director', 'teacher', 'academic_staff']) ||
         (isActiveSchoolRole(existing().schoolId, 'parent') && existing().parentUid == request.auth.uid)
       );
-      allow list: if isActiveSchoolStaffRole(resource.data.schoolId, ['school_owner', 'teacher', 'academic_staff']) ||
+      allow list: if isActiveSchoolStaffRole(resource.data.schoolId, ['school_owner', 'director', 'teacher', 'academic_staff']) ||
         (isActiveSchoolRole(resource.data.schoolId, 'parent') && resource.data.parentUid == request.auth.uid);
       allow create: if isValidId(attendanceId) && isValidAttendance(incoming()) &&
         incoming().id == attendanceId &&
         incoming().recordedByUid == request.auth.uid &&
-        isActiveSchoolStaffRole(incoming().schoolId, ['school_owner', 'teacher', 'academic_staff']) &&
+        isActiveSchoolStaffRole(incoming().schoolId, ['school_owner', 'director', 'teacher', 'academic_staff']) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(attendanceId) && isValidAttendance(incoming()) &&
         incoming().schoolId == existing().schoolId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'teacher', 'academic_staff']) &&
+        isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'director', 'teacher', 'academic_staff']) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']);
     }
 
     // 13. Academic Records
     match /academic_records/{recordId} {
       allow get: if isValidId(recordId) && (
-        isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'teacher', 'academic_staff']) ||
+        isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'director', 'teacher', 'academic_staff']) ||
         (isActiveSchoolRole(existing().schoolId, 'parent') && existing().parentUid == request.auth.uid)
       );
-      allow list: if isActiveSchoolStaffRole(resource.data.schoolId, ['school_owner', 'teacher', 'academic_staff']) ||
+      allow list: if isActiveSchoolStaffRole(resource.data.schoolId, ['school_owner', 'director', 'teacher', 'academic_staff']) ||
         (isActiveSchoolRole(resource.data.schoolId, 'parent') && resource.data.parentUid == request.auth.uid);
       allow create: if isValidId(recordId) && isValidAcademicRecord(incoming()) &&
         incoming().id == recordId &&
         incoming().recordedByUid == request.auth.uid &&
-        isActiveSchoolStaffRole(incoming().schoolId, ['school_owner', 'teacher', 'academic_staff']) &&
+        isActiveSchoolStaffRole(incoming().schoolId, ['school_owner', 'director', 'teacher', 'academic_staff']) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(recordId) && isValidAcademicRecord(incoming()) &&
         incoming().schoolId == existing().schoolId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'teacher', 'academic_staff']) &&
+        isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'director', 'teacher', 'academic_staff']) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['score', 'maxScore', 'grade', 'remarks', 'updatedAt']);
     }
 
@@ -848,14 +1085,14 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'followUpRequired', 'followUpStatus', 'updatedAt']);
     }
 
-    // 16. Discipline Records (STRICTLY discipline_officer and school_owner ONLY!)
+    // 16. Discipline Records (STRICTLY discipline_officer, school_owner, director ONLY!)
     match /discipline_records/{recordId} {
-      allow get: if isValidId(recordId) && isActiveSchoolStaffRole(existing().schoolId, ['discipline_officer', 'school_owner']);
-      allow list: if isActiveSchoolStaffRole(resource.data.schoolId, ['discipline_officer', 'school_owner']);
+      allow get: if isValidId(recordId) && isActiveSchoolStaffRole(existing().schoolId, ['discipline_officer', 'school_owner', 'director']);
+      allow list: if isActiveSchoolStaffRole(resource.data.schoolId, ['discipline_officer', 'school_owner', 'director']);
       allow create: if isValidId(recordId) && isValidDisciplineRecord(incoming()) &&
         incoming().id == recordId &&
         incoming().recordedByUid == request.auth.uid &&
-        isActiveSchoolStaffRole(incoming().schoolId, ['discipline_officer', 'school_owner']) &&
+        isActiveSchoolStaffRole(incoming().schoolId, ['discipline_officer', 'school_owner', 'director']) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(recordId) && isValidDisciplineRecord(incoming()) &&
@@ -863,17 +1100,17 @@ service cloud.firestore {
         incoming().studentId == existing().studentId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        isActiveSchoolStaffRole(existing().schoolId, ['discipline_officer', 'school_owner']) &&
+        isActiveSchoolStaffRole(existing().schoolId, ['discipline_officer', 'school_owner', 'director']) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['actionTaken', 'followUpStatus', 'severity', 'updatedAt']);
     }
 
     // 17. Permission Requests
     match /permission_requests/{permissionId} {
       allow get: if isValidId(permissionId) && (
-        isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'teacher', 'academic_staff', 'discipline_officer', 'health_officer']) ||
+        isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'director', 'teacher', 'academic_staff', 'animateur', 'discipline_officer', 'health_officer']) ||
         (isActiveSchoolRole(existing().schoolId, 'parent') && existing().parentUid == request.auth.uid)
       );
-      allow list: if isActiveSchoolStaffRole(resource.data.schoolId, ['school_owner', 'teacher', 'academic_staff', 'discipline_officer', 'health_officer']) ||
+      allow list: if isActiveSchoolStaffRole(resource.data.schoolId, ['school_owner', 'director', 'teacher', 'academic_staff', 'animateur', 'discipline_officer', 'health_officer']) ||
         (isActiveSchoolRole(resource.data.schoolId, 'parent') && resource.data.parentUid == request.auth.uid);
       allow create: if isValidId(permissionId) && isValidPermissionRequest(incoming()) &&
         incoming().id == permissionId &&
@@ -882,7 +1119,7 @@ service cloud.firestore {
         incoming().approvedByUid == '' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time && (
-          isActiveSchoolStaffRole(incoming().schoolId, ['school_owner', 'teacher', 'academic_staff', 'discipline_officer', 'health_officer']) ||
+          isActiveSchoolStaffRole(incoming().schoolId, ['school_owner', 'director', 'teacher', 'academic_staff', 'animateur', 'discipline_officer', 'health_officer']) ||
           (isActiveSchoolRole(incoming().schoolId, 'parent') && incoming().parentUid == request.auth.uid)
         );
       allow update: if isValidId(permissionId) && isValidPermissionRequest(incoming()) &&
@@ -894,7 +1131,7 @@ service cloud.firestore {
         existing().status == 'Pending' &&
         incoming().status in ['Approved', 'Rejected'] &&
         incoming().approvedByUid == request.auth.uid && (
-          isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'academic_staff', 'discipline_officer']) ||
+          isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'director', 'academic_staff', 'discipline_officer']) ||
           (existing().category == 'Medical Leave' && isActiveSchoolRole(existing().schoolId, 'health_officer'))
         ) && (
           isActiveSchoolOwner(existing().schoolId) ||
@@ -906,19 +1143,19 @@ service cloud.firestore {
     // 18. Announcements
     match /announcements/{announcementId} {
       allow get: if isValidId(announcementId) && (
-        isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'teacher', 'academic_staff', 'health_officer', 'discipline_officer', 'staff']) ||
+        isSchoolStaffAny(existing().schoolId) ||
         (isActiveSchoolRole(existing().schoolId, 'parent') && existing().audience in ['All', 'Parents'])
       );
-      allow list: if isActiveSchoolStaffRole(resource.data.schoolId, ['school_owner', 'teacher', 'academic_staff', 'health_officer', 'discipline_officer', 'staff']) ||
+      allow list: if isSchoolStaffAny(resource.data.schoolId) ||
         (isActiveSchoolRole(resource.data.schoolId, 'parent') && resource.data.audience in ['All', 'Parents']);
       allow create: if isValidId(announcementId) && isValidAnnouncement(incoming()) &&
         incoming().id == announcementId &&
         incoming().authorUid == request.auth.uid &&
-        isActiveSchoolOwner(incoming().schoolId) &&
+        isActiveSchoolStaffRole(incoming().schoolId, ['school_owner', 'director']) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(announcementId) && isValidAnnouncement(incoming()) &&
-        isActiveSchoolOwner(existing().schoolId) &&
+        isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'director']) &&
         incoming().schoolId == existing().schoolId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
@@ -926,10 +1163,16 @@ service cloud.firestore {
       allow delete: if isValidId(announcementId) && isActiveSchoolOwner(existing().schoolId);
     }
 
-    // 19. Notifications
+    // 19. Notifications (Direct recipient OR role-routed within active school)
     match /notifications/{notificationId} {
-      allow get: if isValidId(notificationId) && isSignedIn() && existing().recipientUid == request.auth.uid;
-      allow list: if isSignedIn() && resource.data.recipientUid == request.auth.uid;
+      allow get: if isValidId(notificationId) && isSignedIn() && (
+        existing().recipientUid == request.auth.uid ||
+        (existing().schoolId != '' && existing().targetRole != '' && isActiveSchoolRole(existing().schoolId, existing().targetRole))
+      );
+      allow list: if isSignedIn() && (
+        resource.data.recipientUid == request.auth.uid ||
+        (resource.data.schoolId != '' && resource.data.targetRole != '' && isActiveSchoolRole(resource.data.schoolId, resource.data.targetRole))
+      );
       allow create: if isValidId(notificationId) && isValidNotification(incoming()) &&
         incoming().id == notificationId &&
         incoming().read == false &&
@@ -938,9 +1181,12 @@ service cloud.firestore {
           (incoming().schoolId != '' && isActiveSchoolMember(incoming().schoolId))
         );
       allow update: if isValidId(notificationId) && isValidNotification(incoming()) &&
-        isSignedIn() &&
-        existing().recipientUid == request.auth.uid &&
+        isSignedIn() && (
+          existing().recipientUid == request.auth.uid ||
+          (existing().schoolId != '' && existing().targetRole != '' && isActiveSchoolRole(existing().schoolId, existing().targetRole))
+        ) &&
         incoming().recipientUid == existing().recipientUid &&
+        incoming().targetRole == existing().targetRole &&
         incoming().diff(existing()).affectedKeys().hasOnly(['read']);
     }
 
@@ -972,7 +1218,8 @@ service cloud.firestore {
     match /audit_logs/{logId} {
       allow get, list: if isAcademyOwner() ||
         hasAcademyPerm('view_audit_logs') ||
-        (resource.data.schoolId != '' && isSchoolOwnerAnyStatus(resource.data.schoolId));
+        (resource.data.schoolId != '' && isSchoolOwnerAnyStatus(resource.data.schoolId)) ||
+        (resource.data.schoolId != '' && isActiveSchoolRole(resource.data.schoolId, 'director'));
       allow create: if isValidId(logId) && isSignedIn() && isValidAuditLog(incoming()) &&
         incoming().id == logId &&
         incoming().actorUid == request.auth.uid &&
@@ -1004,6 +1251,148 @@ service cloud.firestore {
       allow create: if isValidId(eventId) && isSignedIn() && isValidHealthEvent(incoming()) &&
         incoming().id == eventId &&
         incoming().createdAt == request.time;
+    }
+
+    // 24. School Settings Overrides (Academy Owner mutates; school members read own only)
+    match /school_settings/{schoolId} {
+      allow get: if isValidId(schoolId) && (
+        isAcademyOwner() ||
+        isActiveSchoolMember(schoolId) ||
+        isSchoolOwnerAnyStatus(schoolId)
+      );
+      allow list: if isAcademyOwner();
+      allow create: if isValidId(schoolId) && isAcademyOwner() &&
+        isValidSchoolSettingsOverride(incoming()) &&
+        incoming().schoolId == schoolId &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/schools/$(schoolId));
+      allow update: if isValidId(schoolId) && isAcademyOwner() &&
+        isValidSchoolSettingsOverride(incoming()) &&
+        incoming().schoolId == existing().schoolId &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+    }
+
+    // 25. Configuration History (Immutable append-only snapshots for safe rollback)
+    match /config_history/{versionId} {
+      allow get, list: if isAcademyOwner();
+      allow create: if isValidId(versionId) && isAcademyOwner() &&
+        isValidConfigHistory(incoming()) &&
+        incoming().id == versionId &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 26. Platform Announcements (Global broadcast notices; non-owners read active only)
+    match /platform_announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && (
+        isAcademyOwner() ||
+        (isSignedIn() && existing().active == true)
+      );
+      allow list: if isAcademyOwner() || (isSignedIn() && resource.data.active == true);
+      allow create: if isValidId(announcementId) && isAcademyOwner() &&
+        isValidPlatformAnnouncement(incoming()) &&
+        incoming().id == announcementId &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(announcementId) && isAcademyOwner() &&
+        isValidPlatformAnnouncement(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'targetScope', 'severity', 'active', 'updatedAt']);
+      allow delete: if isValidId(announcementId) && isAcademyOwner();
+    }
+
+    // 27. Notification Templates (Generic templates with placeholders; Academy Owner writes)
+    match /notification_templates/{templateId} {
+      allow get: if isValidId(templateId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(templateId) && isAcademyOwner() &&
+        isValidNotificationTemplate(incoming()) &&
+        incoming().id == templateId &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+    }
+
+    // 28. Document Templates (Official confirmation formats; Academy Owner writes)
+    match /document_templates/{templateId} {
+      allow get: if isValidId(templateId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(templateId) && isAcademyOwner() &&
+        isValidDocumentTemplate(incoming()) &&
+        incoming().id == templateId &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+    }
+
+    // 29. Student Cases (Department-isolated: medical=health_officer ONLY; welfare=animateur/owner/director; discipline=discipline_officer/owner/director)
+    match /student_cases/{caseId} {
+      allow get: if isValidId(caseId) && canAccessCaseCategory(existing().schoolId, existing().category);
+      allow list: if canAccessCaseCategory(resource.data.schoolId, resource.data.category);
+      allow create: if isValidId(caseId) && isValidStudentCase(incoming()) &&
+        incoming().id == caseId &&
+        incoming().reportedByUid == request.auth.uid &&
+        isSchoolStaffAny(incoming().schoolId) &&
+        incoming().reportedByRole == schoolMemberRole(incoming().schoolId) &&
+        incoming().status == 'Open' &&
+        ((incoming().category == 'medical' && incoming().assignedRole == 'health_officer') ||
+          (incoming().category == 'welfare' && incoming().assignedRole == 'animateur') ||
+          (incoming().category == 'discipline' && incoming().assignedRole == 'discipline_officer')) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(caseId) && isValidStudentCase(incoming()) &&
+        canAccessCaseCategory(existing().schoolId, existing().category) &&
+        incoming().id == existing().id &&
+        incoming().schoolId == existing().schoolId &&
+        incoming().studentId == existing().studentId &&
+        incoming().category == existing().category &&
+        incoming().reportedByUid == existing().reportedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'priority', 'actionsTaken', 'followUpNotes', 'updatedAt']);
+    }
+
+    // 30. Student Activities (Sanitized whereabouts & return verification; NO medical or discipline descriptions)
+    match /student_activities/{activityId} {
+      allow get: if isValidId(activityId) && isSchoolStaffAny(existing().schoolId);
+      allow list: if isSchoolStaffAny(resource.data.schoolId);
+      allow create: if isValidId(activityId) && isValidStudentActivity(incoming()) &&
+        incoming().id == activityId &&
+        incoming().createdByUid == request.auth.uid &&
+        isSchoolStaffAny(incoming().schoolId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(activityId) && isValidStudentActivity(incoming()) &&
+        isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'director', 'teacher', 'academic_staff', 'animateur', 'discipline_officer', 'health_officer']) &&
+        incoming().id == existing().id &&
+        incoming().schoolId == existing().schoolId &&
+        incoming().studentId == existing().studentId &&
+        incoming().verificationCode == existing().verificationCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          !existing().returnedConfirmed ||
+          incoming().returnedConfirmed == true ||
+          isActiveSchoolStaffRole(existing().schoolId, ['school_owner', 'director'])
+        ) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['currentStatus', 'responsibleRole', 'returnedConfirmed', 'returnConfirmedByName', 'returnConfirmedAtMs', 'updatedAt']);
+    }
+
+    // 31. Case History (Immutable append-only timeline strictly isolated by category)
+    match /case_history/{historyId} {
+      allow get: if isValidId(historyId) && canAccessCaseCategory(existing().schoolId, existing().category);
+      allow list: if canAccessCaseCategory(resource.data.schoolId, resource.data.category);
+      allow create: if isValidId(historyId) && isValidCaseHistory(incoming()) &&
+        incoming().id == historyId &&
+        incoming().actorUid == request.auth.uid &&
+        isSchoolStaffAny(incoming().schoolId) &&
+        incoming().actorRole == schoolMemberRole(incoming().schoolId) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
     }
   }
 }

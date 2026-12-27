@@ -53,11 +53,24 @@ import {
   recordAuditLog,
 } from '../lib/firebase';
 import { sendBrevoEmail } from '../lib/api';
+import {
+  DEFAULT_GLOBAL_CONTROL_CONFIG,
+  getNotificationTemplate,
+  mergeGlobalConfig,
+  renderTemplateText,
+} from '../lib/controlCenter';
+import { AdvancedSettingsCenter } from '../components/academy/AdvancedSettingsCenter';
 import type {
   AcademyInvitation,
   AcademyUser,
   AuditLog,
+  ConfigHistoryEntry,
   ContactMessage,
+  DocumentTemplate,
+  GlobalControlConfig,
+  NotificationTemplate,
+  PlatformAnnouncement,
+  PlatformHealthEvent,
   PlatformPermission,
   PlatformSettings,
   School,
@@ -73,7 +86,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'staff', label: 'Platform Staff', icon: Users },
   { id: 'audit', label: 'Audit Logs', icon: ClipboardList },
   { id: 'contacts', label: 'Contact Inquiries', icon: Mail },
-  { id: 'settings', label: 'Platform Settings', icon: Settings },
+  { id: 'settings', label: 'Control Center', icon: Settings },
 ];
 
 const ALL_PERMS: { id: PlatformPermission; label: string }[] = [
@@ -86,7 +99,14 @@ const ALL_PERMS: { id: PlatformPermission; label: string }[] = [
 ];
 
 export function AcademyDashboard() {
-  const { user, systemStatus, academySessionVerified, authReady } = useAuth();
+  const {
+    user,
+    systemStatus,
+    academySessionVerified,
+    authReady,
+    refreshPlatformConfig,
+    refreshSystemStatus,
+  } = useAuth();
   const { navigate } = useRouter();
 
   const [tab, setTab] = useState('overview');
@@ -99,8 +119,14 @@ export function AcademyDashboard() {
   const [platformStaff, setPlatformStaff] = useState<AcademyUser[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [contacts, setContacts] = useState<ContactMessage[]>([]);
+  const [healthEvents, setHealthEvents] = useState<PlatformHealthEvent[]>([]);
+  const [configHistory, setConfigHistory] = useState<ConfigHistoryEntry[]>([]);
+  const [platformAnnouncements, setPlatformAnnouncements] = useState<PlatformAnnouncement[]>([]);
+  const [notificationTemplates, setNotificationTemplates] = useState<NotificationTemplate[]>([]);
+  const [documentTemplates, setDocumentTemplates] = useState<DocumentTemplate[]>([]);
+  const [globalConfig, setGlobalConfig] = useState<GlobalControlConfig>(DEFAULT_GLOBAL_CONTROL_CONFIG);
   const [settings, setSettings] = useState<PlatformSettings>({
-    platformName: 'CIRCA',
+    platformName: 'CIRCA-Management System',
     publicRegistrationEnabled: true,
     defaultInvitationExpiryDays: 14,
     supportEmail: 'robertsanouwitonze@gmail.com',
@@ -145,16 +171,35 @@ export function AcademyDashboard() {
     if (!user || !academySessionVerified) return;
     setLoading(true);
     try {
-      const [schoolsSnap, appsSnap, invSnap, staffSnap, auditSnap, contactsSnap, cfgSnap] =
-        await Promise.all([
-          getDocs(query(collection(db, 'schools'), limit(200))),
-          getDocs(query(collection(db, 'school_applications'), limit(200))),
-          getDocs(query(collection(db, 'academy_invitations'), limit(200))),
-          getDocs(query(collection(db, 'academy_users'), limit(100))),
-          getDocs(query(collection(db, 'audit_logs'), orderBy('createdAt', 'desc'), limit(150))),
-          getDocs(query(collection(db, 'contact_messages'), limit(150))),
-          getDoc(doc(db, 'platform_settings', 'config')),
-        ]);
+      const [
+        schoolsSnap,
+        appsSnap,
+        invSnap,
+        staffSnap,
+        auditSnap,
+        contactsSnap,
+        cfgSnap,
+        ccSnap,
+        healthSnap,
+        histSnap,
+        pannSnap,
+        ntSnap,
+        dtSnap,
+      ] = await Promise.all([
+        getDocs(query(collection(db, 'schools'), limit(200))),
+        getDocs(query(collection(db, 'school_applications'), limit(200))),
+        getDocs(query(collection(db, 'academy_invitations'), limit(200))),
+        getDocs(query(collection(db, 'academy_users'), limit(100))),
+        getDocs(query(collection(db, 'audit_logs'), orderBy('createdAt', 'desc'), limit(150))),
+        getDocs(query(collection(db, 'contact_messages'), limit(150))),
+        getDoc(doc(db, 'platform_settings', 'config')),
+        getDoc(doc(db, 'platform_settings', 'control_center')).catch(() => null),
+        getDocs(query(collection(db, 'platform_health_events'), orderBy('createdAt', 'desc'), limit(100))).catch(() => null),
+        getDocs(query(collection(db, 'config_history'), orderBy('createdAt', 'desc'), limit(60))).catch(() => null),
+        getDocs(query(collection(db, 'platform_announcements'), orderBy('createdAt', 'desc'), limit(50))).catch(() => null),
+        getDocs(query(collection(db, 'notification_templates'), limit(20))).catch(() => null),
+        getDocs(query(collection(db, 'document_templates'), limit(20))).catch(() => null),
+      ]);
 
       setSchools(schoolsSnap.docs.map((d) => d.data() as School));
       setApplications(appsSnap.docs.map((d) => d.data() as SchoolApplication));
@@ -165,6 +210,18 @@ export function AcademyDashboard() {
       if (cfgSnap.exists()) {
         setSettings(cfgSnap.data() as PlatformSettings);
       }
+      if (ccSnap && ccSnap.exists()) {
+        const merged = mergeGlobalConfig(ccSnap.data() as Partial<GlobalControlConfig>);
+        setGlobalConfig(merged);
+        setInvExpiryDays(merged.defaultInvitationExpiryDays || 14);
+      }
+      if (healthSnap) setHealthEvents(healthSnap.docs.map((d) => d.data() as PlatformHealthEvent));
+      if (histSnap) setConfigHistory(histSnap.docs.map((d) => d.data() as ConfigHistoryEntry));
+      if (pannSnap) setPlatformAnnouncements(pannSnap.docs.map((d) => d.data() as PlatformAnnouncement));
+      if (ntSnap) setNotificationTemplates(ntSnap.docs.map((d) => d.data() as NotificationTemplate));
+      if (dtSnap) setDocumentTemplates(dtSnap.docs.map((d) => d.data() as DocumentTemplate));
+
+      await Promise.all([refreshPlatformConfig(), refreshSystemStatus()]);
     } catch (err) {
       setFeedback({ tone: 'error', text: parseFriendlyError(err) });
     } finally {
@@ -308,11 +365,18 @@ export function AcademyDashboard() {
       await loadAll();
 
       if (decision === 'Approved') {
+        const tpl = getNotificationTemplate('school_approved', notificationTemplates);
+        const vars = {
+          schoolName: reviewApp.schoolName,
+          platformName: globalConfig.platformName || 'CIRCA-Management System',
+          email: reviewApp.officialEmail,
+          notes: decisionNotes.trim() ? `Notes: ${decisionNotes.trim()}` : '',
+        };
         const emailResult = await sendBrevoEmail({
           to: reviewApp.officialEmail,
-          subject: `${reviewApp.schoolName} approved on CIRCA-Management System`,
-          heading: 'Your school workspace is ready',
-          message: `${reviewApp.schoolName} has been approved by CIRCA Academy. Use the link below with ${reviewApp.officialEmail} to activate your School Owner account.${decisionNotes.trim() ? `\n\nNotes: ${decisionNotes.trim()}` : ''}`,
+          subject: renderTemplateText(tpl.subject, vars),
+          heading: renderTemplateText(tpl.heading, vars),
+          message: renderTemplateText(tpl.body, vars),
           actionLabel: 'Activate School Workspace',
           actionUrl: ownerInviteUrl,
         });
@@ -323,11 +387,18 @@ export function AcademyDashboard() {
             : `${reviewApp.schoolName} approved and workspace created, but email was not sent (${emailResult.error || 'Brevo SMTP unavailable'}). Share this link directly: ${ownerInviteUrl}`,
         });
       } else {
+        const tpl = getNotificationTemplate('school_rejected', notificationTemplates);
+        const vars = {
+          schoolName: reviewApp.schoolName,
+          platformName: globalConfig.platformName || 'CIRCA-Management System',
+          status: decision,
+          notes: decisionNotes.trim() ? `Notes: ${decisionNotes.trim()}` : '',
+        };
         const emailResult = await sendBrevoEmail({
           to: reviewApp.officialEmail,
-          subject: `CIRCA application update for ${reviewApp.schoolName}`,
-          heading: `Application status: ${decision}`,
-          message: `Your application for ${reviewApp.schoolName} was updated to "${decision}" by CIRCA Academy.${decisionNotes.trim() ? `\n\nNotes: ${decisionNotes.trim()}` : ''}`,
+          subject: renderTemplateText(tpl.subject, vars),
+          heading: renderTemplateText(tpl.heading, vars),
+          message: renderTemplateText(tpl.body, vars),
         });
         setFeedback({
           tone: emailResult.sent ? 'success' : 'warning',
@@ -367,11 +438,18 @@ export function AcademyDashboard() {
       setSuspendSchoolTarget(null);
       setSuspendReason('');
       await loadAll();
+      const tpl = getNotificationTemplate('school_suspended', notificationTemplates);
+      const vars = {
+        schoolName: school.name,
+        platformName: globalConfig.platformName || 'CIRCA-Management System',
+        status,
+        notes: reason.trim() ? `Reason: ${reason.trim()}` : '',
+      };
       const emailResult = await sendBrevoEmail({
         to: school.officialEmail,
-        subject: `${school.name} status updated to ${status}`,
-        heading: `School status: ${status}`,
-        message: `CIRCA Academy updated the workspace status for ${school.name} to ${status}.${reason.trim() ? `\n\nReason: ${reason.trim()}` : ''}`,
+        subject: renderTemplateText(tpl.subject, vars),
+        heading: renderTemplateText(tpl.heading, vars),
+        message: renderTemplateText(tpl.body, vars),
       });
       setFeedback({
         tone: emailResult.sent ? 'success' : 'warning',
@@ -493,36 +571,6 @@ export function AcademyDashboard() {
     }
   };
 
-  const handleSaveSettings = async (e: FormEvent) => {
-    e.preventDefault();
-    setActionBusy(true);
-    try {
-      await setDoc(doc(db, 'platform_settings', 'config'), {
-        platformName: settings.platformName.trim().slice(0, 120) || 'CIRCA',
-        publicRegistrationEnabled: Boolean(settings.publicRegistrationEnabled),
-        defaultInvitationExpiryDays: Math.max(1, Math.min(365, Number(settings.defaultInvitationExpiryDays))),
-        supportEmail: settings.supportEmail.trim(),
-        supportPhone: settings.supportPhone.trim().slice(0, 40),
-        securityNotes: settings.securityNotes.trim().slice(0, 1000),
-        updatedAt: serverTimestamp(),
-      });
-      await recordAuditLog({
-        scope: 'platform',
-        actorRole: 'academy_owner',
-        action: 'platform_settings_updated',
-        targetType: 'platform_settings',
-        targetId: 'config',
-        summary: 'Updated central CIRCA platform settings.',
-        outcome: 'Success',
-      });
-      setFeedback({ tone: 'success', text: 'Platform settings saved to Firestore.' });
-    } catch (err) {
-      setFeedback({ tone: 'error', text: parseFriendlyError(err) });
-    } finally {
-      setActionBusy(false);
-    }
-  };
-
   if (!user || !academySessionVerified) {
     return null;
   }
@@ -542,6 +590,11 @@ export function AcademyDashboard() {
       }
     >
       <div className="space-y-6">
+        {globalConfig.maintenanceMode && (
+          <Alert tone="warning" title="Platform Maintenance Mode is ACTIVE">
+            School, staff, and parent dashboards are currently blocked. Turn off Maintenance Mode inside Control Center → General when maintenance is complete.
+          </Alert>
+        )}
         {feedback && (
           <Alert tone={feedback.tone} onDismiss={() => setFeedback(null)}>
             {feedback.text}
@@ -1196,71 +1249,31 @@ export function AcademyDashboard() {
           </div>
         )}
 
-        {/* SETTINGS */}
+        {/* ADVANCED PLATFORM CONTROL CENTER (16 CATEGORIES) */}
         {tab === 'settings' && (
-          <form
-            onSubmit={handleSaveSettings}
-            className="max-w-2xl bg-white border border-slate-200 rounded-lg p-6 space-y-5"
-          >
-            <h2 className="font-display text-lg font-semibold text-slate-900">
-              Platform Settings
-            </h2>
-            <Field label="Platform Name">
-              <Input
-                value={settings.platformName}
-                onChange={(e) => setSettings((p) => ({ ...p, platformName: e.target.value }))}
-              />
-            </Field>
-            <label className="flex items-center gap-3 text-sm text-slate-800 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={settings.publicRegistrationEnabled}
-                onChange={(e) =>
-                  setSettings((p) => ({ ...p, publicRegistrationEnabled: e.target.checked }))
-                }
-              />
-              <span>Allow public school registration requests without an invitation link</span>
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Field label="Default Invitation Expiry (Days)">
-                <Input
-                  type="number"
-                  min={1}
-                  max={365}
-                  value={settings.defaultInvitationExpiryDays}
-                  onChange={(e) =>
-                    setSettings((p) => ({
-                      ...p,
-                      defaultInvitationExpiryDays: Number(e.target.value),
-                    }))
-                  }
-                />
-              </Field>
-              <Field label="Support Email">
-                <Input
-                  type="email"
-                  value={settings.supportEmail}
-                  onChange={(e) => setSettings((p) => ({ ...p, supportEmail: e.target.value }))}
-                />
-              </Field>
-            </div>
-            <Field label="Support Phone">
-              <Input
-                value={settings.supportPhone}
-                onChange={(e) => setSettings((p) => ({ ...p, supportPhone: e.target.value }))}
-              />
-            </Field>
-            <Field label="Security & Operational Notes">
-              <Textarea
-                rows={4}
-                value={settings.securityNotes}
-                onChange={(e) => setSettings((p) => ({ ...p, securityNotes: e.target.value }))}
-              />
-            </Field>
-            <Button type="submit" disabled={actionBusy}>
-              Save Settings
-            </Button>
-          </form>
+          <AdvancedSettingsCenter
+            globalConfig={globalConfig}
+            schools={schools}
+            platformStaff={platformStaff}
+            auditLogs={auditLogs}
+            healthEvents={healthEvents}
+            configHistory={configHistory}
+            platformAnnouncements={platformAnnouncements}
+            notificationTemplates={notificationTemplates}
+            documentTemplates={documentTemplates}
+            systemStatus={systemStatus}
+            actorUid={user.uid}
+            actorEmail={user.email || ''}
+            onSchoolStatusAction={(school, status) => {
+              if (status === 'Suspended') {
+                setSuspendSchoolTarget(school);
+              } else {
+                handleSchoolStatusChange(school, status);
+              }
+            }}
+            onJumpToTab={(tabId) => setTab(tabId)}
+            onReloadAll={loadAll}
+          />
         )}
       </div>
 

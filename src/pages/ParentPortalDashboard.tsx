@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, ClipboardCheck, Megaphone, UserCheck, Users } from 'lucide-react';
 import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import { DashboardShell, type NavItem } from '../components/DashboardShell';
 import { PermissionManagementModule } from '../components/SchoolWelfareModules';
+import { PlatformAnnouncementsBanner } from '../components/PlatformAnnouncementsBanner';
 import { Alert, EmptyState, StatusText } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { db, parseFriendlyError } from '../lib/firebase';
@@ -15,7 +16,7 @@ import type {
   Student,
 } from '../types/circa';
 
-const NAV_ITEMS: NavItem[] = [
+const ALL_NAV_ITEMS: NavItem[] = [
   { id: 'children', label: 'My Children', icon: Users },
   { id: 'attendance', label: 'Attendance', icon: UserCheck },
   { id: 'academics', label: 'Academic Updates', icon: BookOpen },
@@ -30,7 +31,18 @@ export function ParentPortalDashboard({
   school: School;
   membership: SchoolUser;
 }) {
-  const { user } = useAuth();
+  const { user, effectiveModules, platformAnnouncements } = useAuth();
+  const navItems = useMemo(
+    () =>
+      ALL_NAV_ITEMS.filter((item) => {
+        if (item.id === 'attendance') return effectiveModules.attendance;
+        if (item.id === 'academics') return effectiveModules.academics;
+        if (item.id === 'permissions') return effectiveModules.permissions;
+        if (item.id === 'announcements') return effectiveModules.announcements;
+        return true;
+      }),
+    [effectiveModules]
+  );
   const [tab, setTab] = useState('children');
   const [error, setError] = useState('');
 
@@ -93,16 +105,34 @@ export function ParentPortalDashboard({
     };
   }, [school.id, user]);
 
+  if (!effectiveModules.parentPortal) {
+    return (
+      <DashboardShell
+        brandSubtitle={school.name}
+        headerTitle="Parent Portal Unavailable"
+        headerMeta="Module disabled by platform policy"
+        navItems={[{ id: 'children', label: 'Notice', icon: Users }]}
+        activeTab="children"
+        onTabChange={() => {}}
+      >
+        <Alert tone="warning" title="Parent Portal currently disabled">
+          Access to the Parent / Guardian Portal is temporarily disabled for {school.name}. Please contact your school administration.
+        </Alert>
+      </DashboardShell>
+    );
+  }
+
   return (
     <DashboardShell
       brandSubtitle={school.name}
-      headerTitle={NAV_ITEMS.find((n) => n.id === tab)?.label || 'My Children'}
+      headerTitle={navItems.find((n) => n.id === tab)?.label || 'My Children'}
       headerMeta="Parent / Guardian Portal · Verified Family Access"
-      navItems={NAV_ITEMS}
+      navItems={navItems}
       activeTab={tab}
       onTabChange={setTab}
     >
       <div className="space-y-6">
+        <PlatformAnnouncementsBanner announcements={platformAnnouncements} />
         {error && <Alert tone="error">{error}</Alert>}
 
         {tab === 'children' && (

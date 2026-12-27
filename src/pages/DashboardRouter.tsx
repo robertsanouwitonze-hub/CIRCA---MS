@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
 import { sendEmailVerification } from 'firebase/auth';
 import { collection, getDocs, limit, query, where } from 'firebase/firestore';
-import { Ban } from 'lucide-react';
+import { Ban, Wrench } from 'lucide-react';
 import { PublicLayout } from '../components/PublicLayout';
 import { Alert, Button } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useRouter } from '../context/RouterContext';
 import { db } from '../lib/firebase';
 import { SchoolOwnerDashboard } from './SchoolOwnerDashboard';
+import { DirectorDashboard } from './DirectorDashboard';
+import { AnimateurDashboard } from './AnimateurDashboard';
 import { StaffRoleDashboard } from './StaffRoleDashboard';
 import { ParentPortalDashboard } from './ParentPortalDashboard';
-import { SCHOOL_ROLE_LABELS, type StaffInvitation } from '../types/circa';
+import { ACADEMY_OWNER_EMAIL, SCHOOL_ROLE_LABELS, type StaffInvitation } from '../types/circa';
 
 export function DashboardRouter() {
   const {
@@ -19,6 +21,7 @@ export function DashboardRouter() {
     activeMembership,
     activeSchool,
     loadingMemberships,
+    globalConfig,
     signOut,
   } = useAuth();
   const { navigate } = useRouter();
@@ -55,6 +58,34 @@ export function DashboardRouter() {
   }
 
   if (!user) return null;
+
+  // Platform-wide Maintenance Mode gate (Academy Owner bypasses via /academy)
+  if (globalConfig.maintenanceMode && user.email?.toLowerCase() !== ACADEMY_OWNER_EMAIL) {
+    return (
+      <PublicLayout>
+        <div className="max-w-lg mx-auto px-6 py-24">
+          <div className="bg-white border border-amber-200 rounded-lg p-8 space-y-4">
+            <Wrench className="w-10 h-10 text-amber-700" aria-hidden="true" />
+            <h1 className="font-display text-2xl font-bold text-slate-900">
+              Scheduled Maintenance
+            </h1>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              {globalConfig.maintenanceMessage ||
+                'CIRCA-Management System is undergoing scheduled maintenance. Please check back shortly.'}
+            </p>
+            <div className="flex gap-3 pt-2">
+              <Button variant="secondary" onClick={() => navigate('/contact')}>
+                Contact Support
+              </Button>
+              <Button variant="ghost" onClick={async () => { await signOut(); navigate('/'); }}>
+                Sign Out
+              </Button>
+            </div>
+          </div>
+        </div>
+      </PublicLayout>
+    );
+  }
 
   // Suspended school gate (enforced on BOTH backend Firestore rules AND UI)
   if (activeSchool && activeSchool.status === 'Suspended') {
@@ -145,6 +176,14 @@ export function DashboardRouter() {
 
   if (activeMembership.role === 'school_owner') {
     return <SchoolOwnerDashboard school={activeSchool} />;
+  }
+
+  if (activeMembership.role === 'director') {
+    return <DirectorDashboard school={activeSchool} membership={activeMembership} />;
+  }
+
+  if (activeMembership.role === 'animateur') {
+    return <AnimateurDashboard school={activeSchool} membership={activeMembership} />;
   }
 
   if (activeMembership.role === 'parent') {

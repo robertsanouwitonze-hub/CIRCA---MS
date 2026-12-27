@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useState,
   useCallback,
   type ReactNode,
@@ -25,12 +26,31 @@ import {
 import { auth, db, testConnection } from '../lib/firebase';
 import { checkAcademySession, logoutAcademySession, fetchSystemStatus } from '../lib/api';
 import {
+  DEFAULT_GLOBAL_CONTROL_CONFIG,
+  mergeGlobalConfig,
+  resolveEffectiveModules,
+  resolveSchoolLimits,
+} from '../lib/controlCenter';
+import {
   ACADEMY_OWNER_EMAIL,
   type AcademyUser,
+  type DocumentTemplate,
+  type GlobalControlConfig,
+  type ModuleFlags,
+  type NotificationTemplate,
+  type PlatformAnnouncement,
   type School,
+  type SchoolSettingsOverride,
   type SchoolUser,
   type SystemServiceStatus,
 } from '../types/circa';
+
+interface EffectiveSchoolLimits {
+  maxStudents: number;
+  maxStaff: number;
+  maxClassrooms: number;
+  maxDepartments: number;
+}
 
 interface AuthContextValue {
   user: User | null;
@@ -45,10 +65,18 @@ interface AuthContextValue {
   activeMembership: SchoolUser | null;
   activeSchool: School | null;
   loadingMemberships: boolean;
+  globalConfig: GlobalControlConfig;
+  schoolOverride: SchoolSettingsOverride | null;
+  effectiveModules: ModuleFlags;
+  effectiveLimits: EffectiveSchoolLimits;
+  platformAnnouncements: PlatformAnnouncement[];
+  notificationTemplates: NotificationTemplate[];
+  documentTemplates: DocumentTemplate[];
   setAcademySession: (token: string, expiresAt: number) => void;
   setActiveSchoolId: (schoolId: string) => Promise<void>;
   refreshMemberships: () => Promise<void>;
   refreshSystemStatus: () => Promise<void>;
+  refreshPlatformConfig: () => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -71,6 +99,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [activeSchool, setActiveSchool] = useState<School | null>(null);
   const [loadingMemberships, setLoadingMemberships] = useState(false);
 
+  const [globalConfig, setGlobalConfig] = useState<GlobalControlConfig>(DEFAULT_GLOBAL_CONTROL_CONFIG);
+  const [schoolOverride, setSchoolOverride] = useState<SchoolSettingsOverride | null>(null);
+  const [rawPlatformAnnouncements, setRawPlatformAnnouncements] = useState<PlatformAnnouncement[]>([]);
+  const [notificationTemplates, setNotificationTemplates] = useState<NotificationTemplate[]>([]);
+  const [documentTemplates, setDocumentTemplates] = useState<DocumentTemplate[]>([]);
+
   const refreshSystemStatus = useCallback(async () => {
     try {
       const status = await fetchSystemStatus();
@@ -80,25 +114,64 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const refreshPlatformConfig = useCallback(async () => {
+    try {
+      const cfgSnap = await getDoc(doc(db, 'platform_settings', 'control_center'));
+      if (cfgSnap.exists()) {
+        setGlobalConfig(mergeGlobalConfig(cfgSnap.data() as Partial<GlobalControlConfig>));
+      } else {
+        setGlobalConfig(DEFAULT_GLOBAL_CONTROL_CONFIG);
+      }
+    } catch {
+      // Keep safe defaults
+    }
+
+    if (!auth.currentUser) return;
+
+    try {
+      const [annSnap, ntSnap, dtSnap] = await Promise.all([
+        getDocs(query(collection(db, 'platform_announcements'), where('active', '==', true), limit(20))),
+        getDocs(query(collection(db, 'notification_templates'), limit(20))),
+        getDocs(query(collection(db, 'document_templates'), limit(20))),
+      ]);
+      setRawPlatformAnnouncements(annSnap.docs.map((d) => d.data() as PlatformAnnouncement));
+      setNotificationTemplates(ntSnap.docs.map((d) => d.data() as NotificationTemplate));
+      setDocumentTemplates(dtSnap.docs.map((d) => d.data() as DocumentTemplate));
+    } catch {
+      // Non-blocking
+    }
+  }, []);
+
   useEffect(() => {
     testConnection().then((res) => setDbOffline(res.offline));
     refreshSystemStatus();
-  }, [refreshSystemStatus]);
+    refreshPlatformConfig();
+  }, [refreshSystemStatus, refreshPlatformConfig]);
 
   const loadSchoolForMembership = useCallback(async (m: SchoolUser | null) => {
     if (!m) {
       setActiveSchool(null);
+      setSchoolOverride(null);
       return;
     }
     try {
-      const snap = await getDoc(doc(db, 'schools', m.schoolId));
+      const [snap, overrideSnap] = await Promise.all([
+        getDoc(doc(db, 'schools', m.schoolId)),
+        getDoc(doc(db, 'school_settings', m.schoolId)).catch(() => null),
+      ]);
       if (snap.exists()) {
         setActiveSchool(snap.data() as School);
       } else {
         setActiveSchool(null);
       }
+      if (overrideSnap && overrideSnap.exists()) {
+        setSchoolOverride(overrideSnap.data() as SchoolSettingsOverride);
+      } else {
+        setSchoolOverride(null);
+      }
     } catch {
       setActiveSchool(null);
+      setSchoolOverride(null);
     }
   }, []);
 
@@ -108,13 +181,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setMemberships([]);
       setActiveMembership(null);
       setActiveSchool(null);
+      setSchoolOverride(null);
       setAcademyProfile(null);
       return;
     }
 
     setLoadingMemberships(true);
     try {
-      // Load school memberships scoped to this authenticated user
       const mQuery = query(
         collection(db, 'school_users'),
         where('uid', '==', current.uid),
@@ -133,14 +206,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setActiveMembership(nextActive);
       await loadSchoolForMembership(nextActive);
 
-      // Load academy_users profile if owner or verified platform staff
       if (current.email?.toLowerCase() === ACADEMY_OWNER_EMAIL || current.emailVerified) {
         try {
           const acadSnap = await getDoc(doc(db, 'academy_users', current.uid));
           if (acadSnap.exists()) {
             setAcademyProfile(acadSnap.data() as AcademyUser);
           } else if (current.email?.toLowerCase() === ACADEMY_OWNER_EMAIL) {
-            // Provision initial Academy Owner document securely
             const ownerDoc: AcademyUser = {
               uid: current.uid,
               email: current.email.toLowerCase(),
@@ -171,12 +242,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setAcademyProfile(null);
         }
       }
+      await refreshPlatformConfig();
     } catch {
       setMemberships([]);
     } finally {
       setLoadingMemberships(false);
     }
-  }, [activeMembership, loadSchoolForMembership]);
+  }, [activeMembership, loadSchoolForMembership, refreshPlatformConfig]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
@@ -190,6 +262,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setMemberships([]);
         setActiveMembership(null);
         setActiveSchool(null);
+        setSchoolOverride(null);
+        setRawPlatformAnnouncements([]);
       }
     });
     return unsub;
@@ -251,8 +325,52 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setMemberships([]);
     setActiveMembership(null);
     setActiveSchool(null);
+    setSchoolOverride(null);
     await firebaseSignOut(auth);
   }, [academySessionToken]);
+
+  // Enforce configured sessionTimeoutMinutes for active Academy sessions
+  useEffect(() => {
+    if (!academySessionVerified) return;
+    const timeoutMs = Math.max(15, Math.min(1440, globalConfig.sessionTimeoutMinutes || 120)) * 60 * 1000;
+    let timer = window.setTimeout(() => {
+      signOut().catch(() => {});
+    }, timeoutMs);
+
+    const resetTimer = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        signOut().catch(() => {});
+      }, timeoutMs);
+    };
+
+    const events = ['pointerdown', 'keydown', 'scroll'];
+    events.forEach((evt) => window.addEventListener(evt, resetTimer, { passive: true }));
+    return () => {
+      window.clearTimeout(timer);
+      events.forEach((evt) => window.removeEventListener(evt, resetTimer));
+    };
+  }, [academySessionVerified, globalConfig.sessionTimeoutMinutes, signOut]);
+
+  const effectiveModules = useMemo(
+    () => resolveEffectiveModules(globalConfig, schoolOverride),
+    [globalConfig, schoolOverride]
+  );
+
+  const effectiveLimits = useMemo(
+    () => resolveSchoolLimits(globalConfig, schoolOverride),
+    [globalConfig, schoolOverride]
+  );
+
+  const platformAnnouncements = useMemo(() => {
+    return rawPlatformAnnouncements.filter((a) => {
+      if (!a.active) return false;
+      if (a.targetScope === 'all') return true;
+      if (a.targetScope === 'active') return activeSchool?.status === 'Active';
+      if (a.targetScope === 'pilot') return Boolean(schoolOverride?.isPilot || schoolOverride?.tier === 'Pilot');
+      return false;
+    });
+  }, [rawPlatformAnnouncements, activeSchool?.status, schoolOverride?.isPilot, schoolOverride?.tier]);
 
   return (
     <AuthContext.Provider
@@ -269,10 +387,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         activeMembership,
         activeSchool,
         loadingMemberships,
+        globalConfig,
+        schoolOverride,
+        effectiveModules,
+        effectiveLimits,
+        platformAnnouncements,
+        notificationTemplates,
+        documentTemplates,
         setAcademySession,
         setActiveSchoolId,
         refreshMemberships,
         refreshSystemStatus,
+        refreshPlatformConfig,
         signOut,
       }}
     >
@@ -286,3 +412,4 @@ export function useAuth(): AuthContextValue {
   if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
   return ctx;
 }
+

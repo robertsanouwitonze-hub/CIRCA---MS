@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  Bell,
   BookOpen,
   Building2,
   ClipboardCheck,
   HeartPulse,
   Megaphone,
   Search,
+  Send,
   ShieldAlert,
+  ShieldCheck,
+  Stethoscope,
   UserCheck,
 } from 'lucide-react';
 import {
@@ -25,6 +29,11 @@ import {
   HealthManagementModule,
   PermissionManagementModule,
 } from '../components/SchoolWelfareModules';
+import { CaseManagementPanel } from '../components/school/CaseManagementPanel';
+import { CaseReportForm } from '../components/school/CaseReportForm';
+import { NotificationsPanel, useUnreadNotificationCount } from '../components/school/NotificationsPanel';
+import { StudentActivityVerification } from '../components/school/StudentActivityVerification';
+import { PlatformAnnouncementsBanner } from '../components/PlatformAnnouncementsBanner';
 import { Alert, Button, EmptyState, Field, Input, Select, StatusText } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { db, generateId, parseFriendlyError, recordAuditLog } from '../lib/firebase';
@@ -46,33 +55,57 @@ export function StaffRoleDashboard({
   school: School;
   membership: SchoolUser;
 }) {
-  const { user } = useAuth();
+  const { user, globalConfig, schoolOverride, effectiveModules, platformAnnouncements } = useAuth();
   const isTeacherOrAcademic = membership.role === 'teacher' || membership.role === 'academic_staff';
   const isHealthOfficer = membership.role === 'health_officer';
   const isDisciplineOfficer = membership.role === 'discipline_officer';
+  const { unreadCount, setUnreadCount } = useUnreadNotificationCount(
+    school.id,
+    user?.uid || '',
+    membership.role
+  );
 
   const navItems: NavItem[] = useMemo(() => {
     const list: NavItem[] = [
       { id: 'lookup', label: 'Student Lookup', icon: Search },
+      { id: 'verify', label: 'Verify Activity', icon: ShieldCheck },
+      { id: 'report', label: 'Report / Refer', icon: Send },
       { id: 'classrooms', label: 'Classrooms', icon: Building2 },
     ];
-    if (isTeacherOrAcademic) {
+    if (isTeacherOrAcademic && effectiveModules.attendance) {
       list.push({ id: 'attendance', label: 'Attendance', icon: UserCheck });
+    }
+    if (isTeacherOrAcademic && effectiveModules.academics) {
       list.push({ id: 'academics', label: 'Academic Records', icon: BookOpen });
     }
-    if (isHealthOfficer) {
-      list.push({ id: 'health', label: 'Health Management', icon: HeartPulse });
+    if (isHealthOfficer && effectiveModules.health) {
+      list.push({ id: 'medical_cases', label: 'Medical Referrals', icon: Stethoscope });
+      list.push({ id: 'health', label: 'Health Profiles', icon: HeartPulse });
     }
-    if (isDisciplineOfficer) {
-      list.push({ id: 'discipline', label: 'Discipline Records', icon: ShieldAlert });
+    if (isDisciplineOfficer && effectiveModules.discipline) {
+      list.push({ id: 'discipline_cases', label: 'Discipline Cases', icon: ShieldAlert });
+      list.push({ id: 'discipline', label: 'Incident Log', icon: ShieldAlert });
     }
-    list.push({ id: 'permissions', label: 'Permissions', icon: ClipboardCheck });
-    list.push({ id: 'announcements', label: 'Announcements', icon: Megaphone });
+    if (effectiveModules.permissions) {
+      list.push({ id: 'permissions', label: 'Permissions', icon: ClipboardCheck });
+    }
+    if (effectiveModules.announcements) {
+      list.push({ id: 'announcements', label: 'Announcements', icon: Megaphone });
+    }
+    list.push({
+      id: 'notifications',
+      label: unreadCount > 0 ? `Notifications (${unreadCount})` : 'Notifications',
+      icon: Bell,
+    });
     return list;
-  }, [isTeacherOrAcademic, isHealthOfficer, isDisciplineOfficer]);
+  }, [isTeacherOrAcademic, isHealthOfficer, isDisciplineOfficer, effectiveModules, unreadCount]);
 
   const [tab, setTab] = useState(
-    isHealthOfficer ? 'health' : isDisciplineOfficer ? 'discipline' : 'lookup'
+    isHealthOfficer && effectiveModules.health
+      ? 'medical_cases'
+      : isDisciplineOfficer && effectiveModules.discipline
+      ? 'discipline_cases'
+      : 'lookup'
   );
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
 
@@ -94,8 +127,8 @@ export function StaffRoleDashboard({
   // Academics form
   const [acStudentId, setAcStudentId] = useState('');
   const [acSubject, setAcSubject] = useState('');
-  const [acTerm, setAcTerm] = useState('Term 1');
-  const [acYear, setAcYear] = useState('2026');
+  const [acTerm, setAcTerm] = useState(schoolOverride?.customTerm || globalConfig.currentTerm || 'Term 1');
+  const [acYear, setAcYear] = useState(schoolOverride?.customAcademicYear || globalConfig.currentAcademicYear || '2026');
   const [acScore, setAcScore] = useState('');
   const [acMaxScore, setAcMaxScore] = useState('100');
   const [acGrade, setAcGrade] = useState('');
@@ -232,6 +265,7 @@ export function StaffRoleDashboard({
       onTabChange={setTab}
     >
       <div className="space-y-6">
+        <PlatformAnnouncementsBanner announcements={platformAnnouncements} />
         {feedback && (
           <Alert tone={feedback.tone} onDismiss={() => setFeedback(null)}>
             {feedback.text}
@@ -417,8 +451,60 @@ export function StaffRoleDashboard({
           </div>
         )}
 
+        {tab === 'verify' && (
+          <StudentActivityVerification
+            schoolId={school.id}
+            actorUid={user?.uid || ''}
+            actorEmail={user?.email || ''}
+            actorName={user?.displayName || membership.displayName}
+            actorRole={membership.role}
+            canConfirmReturn={membership.role !== 'staff'}
+          />
+        )}
+
+        {tab === 'report' && (
+          <CaseReportForm
+            schoolId={school.id}
+            students={students}
+            actorUid={user?.uid || ''}
+            actorEmail={user?.email || ''}
+            actorName={user?.displayName || membership.displayName}
+            actorRole={membership.role}
+            defaultCategory={isDisciplineOfficer ? 'discipline' : 'medical'}
+          />
+        )}
+
+        {tab === 'medical_cases' && isHealthOfficer && (
+          <CaseManagementPanel
+            schoolId={school.id}
+            category="medical"
+            title="Medical Referrals Queue"
+            subtitle="Strictly confidential health referrals routed by teachers and staff. Isolated from all other school roles."
+            students={students}
+            actorUid={user?.uid || ''}
+            actorEmail={user?.email || ''}
+            actorName={user?.displayName || membership.displayName}
+            actorRole="health_officer"
+          />
+        )}
+
         {tab === 'health' && isHealthOfficer && (
           <HealthManagementModule schoolId={school.id} actorUid={user?.uid || ''} students={students} />
+        )}
+
+        {tab === 'discipline_cases' && isDisciplineOfficer && (
+          <CaseManagementPanel
+            schoolId={school.id}
+            category="discipline"
+            title="Discipline Cases Queue"
+            subtitle="Investigate submitted incidents, record decisions and follow-ups, and export authorized reports."
+            students={students}
+            actorUid={user?.uid || ''}
+            actorEmail={user?.email || ''}
+            actorName={user?.displayName || membership.displayName}
+            actorRole="discipline_officer"
+            allowExportCsv
+          />
         )}
 
         {tab === 'discipline' && isDisciplineOfficer && (
@@ -456,6 +542,15 @@ export function StaffRoleDashboard({
               </article>
             ))}
           </div>
+        )}
+
+        {tab === 'notifications' && (
+          <NotificationsPanel
+            schoolId={school.id}
+            uid={user?.uid || ''}
+            role={membership.role}
+            onCountChange={setUnreadCount}
+          />
         )}
       </div>
     </DashboardShell>

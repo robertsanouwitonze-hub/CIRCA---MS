@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  Bell,
   Building2,
   ClipboardCheck,
   GraduationCap,
+  HeartHandshake,
   Layers,
   LayoutGrid,
   Megaphone,
   School as SchoolIcon,
   ShieldAlert,
+  ShieldCheck,
   UserPlus,
   Users,
 } from 'lucide-react';
@@ -28,6 +31,10 @@ import {
   DisciplineManagementModule,
   PermissionManagementModule,
 } from '../components/SchoolWelfareModules';
+import { CaseManagementPanel } from '../components/school/CaseManagementPanel';
+import { NotificationsPanel, useUnreadNotificationCount } from '../components/school/NotificationsPanel';
+import { StudentActivityVerification } from '../components/school/StudentActivityVerification';
+import { PlatformAnnouncementsBanner } from '../components/PlatformAnnouncementsBanner';
 import {
   Alert,
   Button,
@@ -41,6 +48,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { db, generateId, parseFriendlyError, recordAuditLog } from '../lib/firebase';
 import { sendBrevoEmail } from '../lib/api';
+import { getNotificationTemplate, renderTemplateText } from '../lib/controlCenter';
 import {
   SCHOOL_ROLE_LABELS,
   type Announcement,
@@ -53,7 +61,7 @@ import {
   type Student,
 } from '../types/circa';
 
-const NAV_ITEMS: NavItem[] = [
+const ALL_NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
   { id: 'profile', label: 'School Profile', icon: SchoolIcon },
   { id: 'staff', label: 'Staff & Invitations', icon: UserPlus },
@@ -61,13 +69,45 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'classrooms', label: 'Classrooms', icon: Building2 },
   { id: 'students', label: 'Students & Import', icon: GraduationCap },
   { id: 'parents', label: 'Parent Links', icon: Users },
+  { id: 'verify', label: 'Verify Activity', icon: ShieldCheck },
+  { id: 'welfare_cases', label: 'Welfare Cases', icon: HeartHandshake },
   { id: 'permissions', label: 'Permissions', icon: ClipboardCheck },
   { id: 'discipline', label: 'Discipline', icon: ShieldAlert },
   { id: 'announcements', label: 'Announcements', icon: Megaphone },
+  { id: 'notifications', label: 'Notifications', icon: Bell },
 ];
 
 export function SchoolOwnerDashboard({ school }: { school: School }) {
-  const { user, refreshMemberships } = useAuth();
+  const {
+    user,
+    refreshMemberships,
+    globalConfig,
+    schoolOverride,
+    effectiveModules,
+    effectiveLimits,
+    platformAnnouncements,
+    notificationTemplates,
+  } = useAuth();
+  const { unreadCount, setUnreadCount } = useUnreadNotificationCount(
+    school.id,
+    user?.uid || '',
+    'school_owner'
+  );
+  const navItems = useMemo(
+    () =>
+      ALL_NAV_ITEMS.filter((item) => {
+        if (item.id === 'permissions') return effectiveModules.permissions;
+        if (item.id === 'discipline') return effectiveModules.discipline;
+        if (item.id === 'announcements') return effectiveModules.announcements;
+        if (item.id === 'parents') return effectiveModules.parentPortal;
+        return true;
+      }).map((item) =>
+        item.id === 'notifications' && unreadCount > 0
+          ? { ...item, label: `Notifications (${unreadCount})` }
+          : item
+      ),
+    [effectiveModules, unreadCount]
+  );
   const [tab, setTab] = useState('overview');
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error' | 'warning'; text: string } | null>(null);
 
@@ -99,7 +139,9 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
   // Classroom form
   const [clsName, setClsName] = useState('');
   const [clsGrade, setClsGrade] = useState('');
-  const [clsYear, setClsYear] = useState('2026');
+  const [clsYear, setClsYear] = useState(
+    schoolOverride?.customAcademicYear || globalConfig.currentAcademicYear || '2026'
+  );
   const [clsDeptId, setClsDeptId] = useState('');
   const [clsTeacherName, setClsTeacherName] = useState('');
   const [clsCapacity, setClsCapacity] = useState(40);
@@ -183,7 +225,15 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
     if (!user) return;
     setLastInviteLink('');
     setInviteEmailStatus(null);
+    if (staffMembers.length >= effectiveLimits.maxStaff) {
+      setFeedback({
+        tone: 'error',
+        text: `Staff account limit reached (${effectiveLimits.maxStaff}). Contact CIRCA Academy to increase your school plan limit.`,
+      });
+      return;
+    }
     const cleanEmail = invEmail.trim().toLowerCase();
+    const expiryDays = Math.max(1, Math.min(365, globalConfig.defaultInvitationExpiryDays || 14));
     try {
       const id = generateId('sinv');
       await setDoc(doc(db, 'staff_invitations', id), {
@@ -194,7 +244,7 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
         role: invRole,
         departmentId: invDept,
         status: 'Active',
-        expiresAtMs: Date.now() + 14 * 24 * 60 * 60 * 1000,
+        expiresAtMs: Date.now() + expiryDays * 24 * 60 * 60 * 1000,
         createdByUid: user.uid,
         acceptedByUid: '',
         createdAt: serverTimestamp(),
@@ -212,11 +262,19 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
         summary: `Invited ${cleanEmail} as ${invRole}.`,
         outcome: 'Success',
       });
+      const tpl = getNotificationTemplate('staff_invited', notificationTemplates);
+      const vars = {
+        schoolName: school.name,
+        platformName: globalConfig.platformName || 'CIRCA-Management System',
+        email: cleanEmail,
+        role: SCHOOL_ROLE_LABELS[invRole],
+        expiryDays,
+      };
       const emailResult = await sendBrevoEmail({
         to: cleanEmail,
-        subject: `Invitation to join ${school.name} on CIRCA-Management System`,
-        heading: `You have been invited as ${SCHOOL_ROLE_LABELS[invRole]}`,
-        message: `${school.name} has invited you (${cleanEmail}) to join their CIRCA-Management System workspace as ${SCHOOL_ROLE_LABELS[invRole]}. This invitation expires in 14 days.`,
+        subject: renderTemplateText(tpl.subject, vars),
+        heading: renderTemplateText(tpl.heading, vars),
+        message: renderTemplateText(tpl.body, vars),
         actionLabel: 'Accept Invitation',
         actionUrl: url,
       });
@@ -235,6 +293,13 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
 
   const handleAddDepartment = async (e: FormEvent) => {
     e.preventDefault();
+    if (departments.length >= effectiveLimits.maxDepartments) {
+      setFeedback({
+        tone: 'error',
+        text: `Department limit reached (${effectiveLimits.maxDepartments}). Contact CIRCA Academy to raise this limit.`,
+      });
+      return;
+    }
     try {
       const id = generateId('dept');
       await setDoc(doc(db, 'departments', id), {
@@ -260,6 +325,13 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
 
   const handleAddClassroom = async (e: FormEvent) => {
     e.preventDefault();
+    if (classrooms.length >= effectiveLimits.maxClassrooms) {
+      setFeedback({
+        tone: 'error',
+        text: `Classroom limit reached (${effectiveLimits.maxClassrooms}). Contact CIRCA Academy to raise this limit.`,
+      });
+      return;
+    }
     try {
       const id = generateId('cls');
       await setDoc(doc(db, 'classrooms', id), {
@@ -288,6 +360,13 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
   const handleAddStudent = async (e: FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    if (students.length >= effectiveLimits.maxStudents) {
+      setFeedback({
+        tone: 'error',
+        text: `Student limit reached (${effectiveLimits.maxStudents}). Contact CIRCA Academy to raise your school limit.`,
+      });
+      return;
+    }
     if (students.some((s) => s.studentNumber.toUpperCase() === stuNumber.trim().toUpperCase())) {
       setFeedback({ tone: 'error', text: 'A student with this Student ID already exists in this school.' });
       return;
@@ -387,13 +466,14 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
   return (
     <DashboardShell
       brandSubtitle={school.name}
-      headerTitle={NAV_ITEMS.find((n) => n.id === tab)?.label || 'Overview'}
-      headerMeta={`${school.district}, ${school.sector} · School Owner`}
-      navItems={NAV_ITEMS}
+      headerTitle={navItems.find((n) => n.id === tab)?.label || 'Overview'}
+      headerMeta={`${school.district}, ${school.sector} · School Owner · Plan: ${schoolOverride?.tier || globalConfig.defaultTier}`}
+      navItems={navItems}
       activeTab={tab}
       onTabChange={setTab}
     >
       <div className="space-y-6">
+        <PlatformAnnouncementsBanner announcements={platformAnnouncements} />
         {feedback && (
           <Alert tone={feedback.tone} onDismiss={() => setFeedback(null)}>
             {feedback.text}
@@ -401,20 +481,38 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
         )}
 
         {tab === 'overview' && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            {[
-              { label: 'Students Enrolled', value: students.length },
-              { label: 'Staff & Parent Accounts', value: staffMembers.length },
-              { label: 'Departments', value: departments.length },
-              { label: 'Classrooms', value: classrooms.length },
-            ].map((k) => (
-              <div key={k.label} className="bg-white border border-slate-200 rounded-lg p-5">
-                <p className="text-xs font-medium text-slate-500">{k.label}</p>
-                <p className="font-display text-3xl font-semibold text-slate-900 tabular-nums mt-2">
-                  {k.value}
-                </p>
-              </div>
-            ))}
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              {[
+                { label: 'Students Enrolled', value: students.length, limit: effectiveLimits.maxStudents },
+                { label: 'Staff & Parent Accounts', value: staffMembers.length, limit: effectiveLimits.maxStaff },
+                { label: 'Departments', value: departments.length, limit: effectiveLimits.maxDepartments },
+                { label: 'Classrooms', value: classrooms.length, limit: effectiveLimits.maxClassrooms },
+              ].map((k) => (
+                <div key={k.label} className="bg-white border border-slate-200 rounded-lg p-5">
+                  <p className="text-xs font-medium text-slate-500">{k.label}</p>
+                  <p className="font-display text-3xl font-semibold text-slate-900 tabular-nums mt-2">
+                    {k.value}
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-1 tabular-nums">Limit: {k.limit}</p>
+                </div>
+              ))}
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg p-4 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Academic Session:{' '}
+                <strong className="text-slate-900">
+                  {schoolOverride?.customAcademicYear || globalConfig.currentAcademicYear} ·{' '}
+                  {schoolOverride?.customTerm || globalConfig.currentTerm}
+                </strong>
+              </span>
+              <span>
+                Plan Tier:{' '}
+                <strong className="text-slate-900">
+                  {schoolOverride?.tier || globalConfig.defaultTier}
+                </strong>
+              </span>
+            </div>
           </div>
         )}
 
@@ -449,9 +547,11 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
               </Field>
               <Field label="Role">
                 <Select value={invRole} onChange={(e) => setInvRole(e.target.value as SchoolRole)}>
+                  <option value="director">Director / Head Teacher</option>
                   <option value="teacher">Teacher</option>
                   <option value="academic_staff">Academic Staff</option>
-                  <option value="health_officer">Health Officer</option>
+                  <option value="animateur">Animateur / Animatrice</option>
+                  <option value="health_officer">Health Personnel</option>
                   <option value="discipline_officer">Discipline Officer</option>
                   <option value="staff">General Staff</option>
                   <option value="parent">Parent / Guardian</option>
@@ -653,12 +753,18 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
 
         {tab === 'students' && (
           <div className="space-y-6">
-            <StudentExcelImport
-              schoolId={school.id}
-              actorUid={user?.uid || ''}
-              existingStudents={students}
-              onImported={loadWorkspace}
-            />
+            {effectiveModules.excelImport ? (
+              <StudentExcelImport
+                schoolId={school.id}
+                actorUid={user?.uid || ''}
+                existingStudents={students}
+                onImported={loadWorkspace}
+              />
+            ) : (
+              <Alert tone="warning" title="Excel import disabled">
+                Bulk spreadsheet import is currently disabled by CIRCA Academy platform settings.
+              </Alert>
+            )}
 
             <form onSubmit={handleAddStudent} className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
               <h3 className="font-display text-base font-semibold text-slate-900">Register Individual Student (No Login Created)</h3>
@@ -758,6 +864,32 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
           </form>
         )}
 
+        {tab === 'verify' && (
+          <StudentActivityVerification
+            schoolId={school.id}
+            actorUid={user?.uid || ''}
+            actorEmail={user?.email || ''}
+            actorName={user?.displayName || school.ownerName}
+            actorRole="school_owner"
+            canConfirmReturn
+          />
+        )}
+
+        {tab === 'welfare_cases' && (
+          <CaseManagementPanel
+            schoolId={school.id}
+            category="welfare"
+            title="Student Welfare Cases (Oversight)"
+            subtitle="Monitor student welfare concerns coordinated by the Animateur / Animatrice. Medical records remain strictly isolated."
+            students={students}
+            actorUid={user?.uid || ''}
+            actorEmail={user?.email || ''}
+            actorName={user?.displayName || school.ownerName}
+            actorRole="school_owner"
+            allowExportCsv
+          />
+        )}
+
         {tab === 'permissions' && (
           <PermissionManagementModule
             schoolId={school.id}
@@ -770,12 +902,26 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
         )}
 
         {tab === 'discipline' && (
-          <DisciplineManagementModule
-            schoolId={school.id}
-            actorUid={user?.uid || ''}
-            actorRole="school_owner"
-            students={students}
-          />
+          <div className="space-y-8">
+            <CaseManagementPanel
+              schoolId={school.id}
+              category="discipline"
+              title="Discipline Cases Queue"
+              subtitle="Track submitted discipline referrals, decisions, and immutable case history."
+              students={students}
+              actorUid={user?.uid || ''}
+              actorEmail={user?.email || ''}
+              actorName={user?.displayName || school.ownerName}
+              actorRole="school_owner"
+              allowExportCsv
+            />
+            <DisciplineManagementModule
+              schoolId={school.id}
+              actorUid={user?.uid || ''}
+              actorRole="school_owner"
+              students={students}
+            />
+          </div>
         )}
 
         {tab === 'announcements' && (
@@ -807,6 +953,14 @@ export function SchoolOwnerDashboard({ school }: { school: School }) {
               ))}
             </div>
           </div>
+        )}
+        {tab === 'notifications' && (
+          <NotificationsPanel
+            schoolId={school.id}
+            uid={user?.uid || ''}
+            role="school_owner"
+            onCountChange={setUnreadCount}
+          />
         )}
       </div>
     </DashboardShell>
